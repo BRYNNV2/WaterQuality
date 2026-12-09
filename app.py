@@ -23,7 +23,7 @@ service = WaterQualityBPNNService()
 app = FastAPI(
     title="HydroBPNN — Water Quality Classification Dashboard",
     description="Dashboard interaktif klasifikasi kualitas air menggunakan Backpropagation Neural Network (BPNN).",
-    version="1.0.0",
+    version="1.2.0",
 )
 
 if STATIC_DIR.exists():
@@ -68,6 +68,22 @@ def get_metadata() -> dict[str, Any]:
     return payload
 
 
+@app.get("/api/eda-analytics")
+def get_eda_analytics() -> dict[str, Any]:
+    try:
+        return service.get_eda_analytics()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/threshold-analysis")
+def get_threshold_analysis() -> dict[str, Any]:
+    try:
+        return service.get_threshold_analysis()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.post("/api/predict")
 def predict_single(req: PredictRequest) -> dict[str, Any]:
     try:
@@ -89,4 +105,5 @@ async def predict_batch(
 
 
 if __name__ == "__main__":
+    print(f"HydroBPNN v1.2.0 siap di http://127.0.0.1:8000 (engine={service.engine})")
     uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=False)

@@ -436,9 +436,9 @@ body {
 /* Main Content & Views */
 .main-content {
   padding: 24px 28px 40px;
-  max-width: 1480px;
+  max-width: none;
   width: 100%;
-  margin: 0 auto;
+  margin: 0;
 }
 
 .view-section {
@@ -471,6 +471,8 @@ body {
   padding: 20px;
   box-shadow: var(--shadow-card);
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .card-header {
@@ -552,8 +554,9 @@ body {
 
 .grid-asymmetric {
   display: grid;
-  grid-template-columns: 1.55fr 1fr;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 20px;
+  align-items: stretch;
 }
 
 .grid-equal {
@@ -577,6 +580,10 @@ body {
 
 .chart-impacts {
   min-height: 245px;
+}
+
+.chart-curve {
+  min-height: 235px;
 }
 
 .svg-chart-host {
@@ -761,16 +768,17 @@ body {
 
 .batch-charts-grid {
   display: grid;
-  grid-template-columns: minmax(290px, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .split-pills {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  margin-top: 14px;
+  margin-top: auto;
+  padding-top: 14px;
 }
 
 .split-pill {
@@ -1035,9 +1043,9 @@ body {
 
 .predict-grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .feature-inputs-grid {
@@ -1119,8 +1127,6 @@ body {
 }
 
 .predict-result-col {
-  position: sticky;
-  top: calc(var(--topbar-height) + 18px);
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -1189,7 +1195,7 @@ body {
 
 .prob-breakdown {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 
@@ -1219,6 +1225,14 @@ body {
   gap: 8px;
   max-height: 260px;
   overflow-y: auto;
+}
+
+.exceedance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  max-height: none;
+  overflow: visible;
 }
 
 .exceed-item {
@@ -1254,6 +1268,95 @@ body {
   margin: 0;
   font-size: 12.5px;
   color: var(--text-secondary);
+}
+
+.chart-empty-state {
+  min-height: 220px;
+  padding: 24px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.chart-empty-state strong {
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.chart-empty-state p {
+  margin: 0 0 6px;
+  max-width: 420px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  text-align: justify;
+  text-justify: inter-word;
+}
+
+/* EDA & Threshold Analytics Additions */
+.eda-mini-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.eda-stat-box {
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.eda-stat-box span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.eda-stat-box strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.threshold-sim-bar {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.threshold-sim-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.threshold-sim-slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.threshold-sim-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
 }
 
 /* Batch Dropzone */
@@ -1324,9 +1427,58 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: auto;
   padding-top: 14px;
   border-top: 1px solid var(--border);
+}
+
+.batch-eval-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.batch-eval-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.confidence-tiers-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tier-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  text-align: center;
+}
+
+.tier-card.safe {
+  background: var(--safe-tint);
+  border-color: rgba(19, 122, 85, 0.22);
+}
+
+.tier-card.unsafe {
+  background: var(--unsafe-tint);
+  border-color: rgba(185, 56, 44, 0.2);
+}
+
+.tier-card span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.tier-card strong {
+  display: block;
+  margin: 6px 0 2px;
+  font-family: var(--font-mono);
+  font-size: 22px;
 }
 
 .prop-row {
@@ -1583,6 +1735,8 @@ body {
 .pipe-step-desc {
   font-size: 12px;
   color: var(--text-secondary);
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 .figures-gallery {
@@ -1633,6 +1787,8 @@ body {
   font-size: 11.5px;
   color: var(--text-secondary);
   line-height: 1.4;
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 /* Methodology */
@@ -1652,6 +1808,8 @@ body {
   margin: 0;
   font-size: 13px;
   color: var(--text-secondary);
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 .verification-box {
@@ -1771,8 +1929,24 @@ body {
   .batch-results-grid,
   .batch-charts-grid,
   .arch-layout,
-  .cm-explorer-grid {
+  .cm-explorer-grid,
+  .threshold-sim-bar {
     grid-template-columns: 1fr;
+  }
+  .eda-mini-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .threshold-sim-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .batch-eval-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .confidence-tiers-grid {
+    grid-template-columns: 1fr;
+  }
+  .exceedance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .predict-result-col {
     position: static;
@@ -1816,7 +1990,8 @@ body {
   .main-content {
     padding: 18px 16px 32px;
   }
-  .feature-inputs-grid {
+  .feature-inputs-grid,
+  .exceedance-grid {
     grid-template-columns: 1fr;
   }
 }

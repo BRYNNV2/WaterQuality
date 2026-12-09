@@ -261,6 +261,34 @@
       // Axis baseline
       svg.appendChild(svgEl("line", { x1: pad.left, y1: pad.top + plotH, x2: W - pad.right, y2: pad.top + plotH, stroke: "#CDD5D0", "stroke-width": 1.2 }));
 
+      // Optional vertical marker (e.g., Optimal Threshold)
+      if (isXY && config.verticalMarker && Number.isFinite(config.verticalMarker.x)) {
+        const mx = xScale(config.verticalMarker.x);
+        const mColor = config.verticalMarker.color || "#B4690E";
+        svg.appendChild(
+          svgEl("line", {
+            x1: mx,
+            y1: pad.top,
+            x2: mx,
+            y2: pad.top + plotH,
+            stroke: mColor,
+            "stroke-width": 1.6,
+            "stroke-dasharray": "5 4",
+          })
+        );
+        if (config.verticalMarker.label) {
+          const anchor = mx > pad.left + plotW * 0.72 ? "end" : "start";
+          const labelX = anchor === "end" ? mx - 5 : mx + 5;
+          svg.appendChild(
+            svgEl(
+              "text",
+              { x: labelX, y: pad.top + 11, "text-anchor": anchor, class: "hydro-axis-text", style: `fill:${mColor}; font-weight:700` },
+              config.verticalMarker.label
+            )
+          );
+        }
+      }
+
       // Render series
       config.series.forEach((s, idx) => {
         if (hiddenSet.has(idx)) return;
@@ -348,7 +376,9 @@
           crosshair.setAttribute("x1", String(clampedX));
           crosshair.setAttribute("x2", String(clampedX));
           crosshair.classList.remove("hidden");
-          headerText = `FPR = ${xVal.toFixed(3)}`;
+          const xPrefix = config.xLabelPrefix ?? "FPR = ";
+          const xFmt = config.xFormat || ((v) => v.toFixed(3));
+          headerText = `${xPrefix}${xFmt(xVal)}`;
 
           config.series.forEach((s, sIdx) => {
             if (hiddenSet.has(sIdx) || !s.data.length) return;
@@ -362,7 +392,8 @@
               }
             }
             dotGroup.appendChild(svgEl("circle", { cx: xScale(bestPt.x), cy: yScale(bestPt.y), r: 4, fill: s.color, stroke: "#FFFFFF", "stroke-width": 1.5 }));
-            rows.push(`<div class="tip-row"><span class="tip-dot" style="background:${s.color}"></span><span>${escapeHtml(s.label)}</span><strong>TPR ${bestPt.y.toFixed(3)}</strong></div>`);
+            const yText = config.yTooltipFormat ? config.yTooltipFormat(bestPt.y) : `TPR ${bestPt.y.toFixed(3)}`;
+            rows.push(`<div class="tip-row"><span class="tip-dot" style="background:${s.color}"></span><span>${escapeHtml(s.label)}</span><strong>${escapeHtml(yText)}</strong></div>`);
           });
         }
 
@@ -587,9 +618,14 @@
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
-    const maxAbs = Math.max(5, ...items.map((it) => Math.abs(it.value)));
+    const minScale = config.minScale ?? 5;
+    const maxAbs = Math.max(minScale, ...items.map((it) => Math.abs(it.value)));
     const zeroX = pad.left + plotW / 2;
     const halfW = plotW / 2;
+    const tickFmt = config.tickFormat || ((v) => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`);
+    const valFmt = config.valueFormat || ((v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`);
+    const tipFmt = config.tooltipValueFormat || ((v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`);
+    const tipLabel = config.tooltipLabel || "Pengaruh vs median";
 
     const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
 
@@ -610,7 +646,7 @@
         svgEl(
           "text",
           { x, y: pad.top + plotH + 16, "text-anchor": "middle", class: "hydro-axis-text" },
-          `${tickVal > 0 ? "+" : ""}${tickVal.toFixed(0)}%`
+          tickFmt(tickVal)
         )
       );
     });
@@ -637,7 +673,7 @@
       });
 
       if (!prefersReducedMotion()) {
-        const delay = idx * 45;
+        const delay = idx * 40;
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             rect.style.transition = `x 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, width 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 0.15s ease`;
@@ -653,7 +689,7 @@
         svgEl(
           "text",
           { x: valLabelX, y: cy + 4, "text-anchor": valAnchor, class: "hydro-axis-text", style: `fill:${color}; font-weight:600` },
-          `${item.value >= 0 ? "+" : ""}${item.value.toFixed(1)}%`
+          valFmt(item.value)
         )
       );
 
@@ -663,7 +699,7 @@
           tooltip,
           ev.clientX,
           ev.clientY,
-          `<div class="tip-title">${escapeHtml(item.label)}</div><div class="tip-row"><span class="tip-dot" style="background:${color}"></span><span>Pengaruh vs median</span><strong>${item.value >= 0 ? "+" : ""}${item.value.toFixed(2)}%</strong></div>`
+          `<div class="tip-title">${escapeHtml(item.label)}</div><div class="tip-row"><span class="tip-dot" style="background:${color}"></span><span>${escapeHtml(tipLabel)}</span><strong>${escapeHtml(tipFmt(item.value))}</strong></div>`
         );
       });
       rect.addEventListener("mouseleave", () => hideTooltip(tooltip));
@@ -809,11 +845,769 @@
     svgHolder.appendChild(svg);
   }
 
+  // =========================================================================
+  // 6. DUAL DISTRIBUTION CHART (Perbandingan Kelas Aman vs Tidak Aman)
+  // =========================================================================
+  function renderDualDistributionChart(container, config) {
+    if (!container) return;
+    const bins = config.bins || [];
+    const guideline = Number(config.guideline);
+    const unit = config.unit || "";
+
+    const legendItems = [
+      { label: "Tidak Aman (0)", color: "#B9382C", locked: true },
+      { label: "Aman (1)", color: "#137A55", locked: true },
+      { label: `Baku Mutu (${guideline} ${unit})`, color: "#B4690E", dashed: true, locked: true },
+    ];
+    const { wrap, svgHolder, tooltip } = createShell(container, legendItems);
+
+    const W = Math.max(480, container.clientWidth || 580);
+    const H = config.height || 265;
+    const pad = { top: 20, right: 18, bottom: 38, left: 48 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const maxPct = Math.max(10, ...bins.map((b) => Math.max(Number(b.pct_safe || 0), Number(b.pct_unsafe || 0))));
+    const yMax = Math.ceil(maxPct * 1.15);
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
+
+    for (let i = 0; i <= 4; i++) {
+      const val = (yMax * i) / 4;
+      const y = pad.top + plotH - (val / yMax) * plotH;
+      svg.appendChild(svgEl("line", { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: "#E4E8E5", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x: pad.left - 8, y: y + 4, "text-anchor": "end", class: "hydro-axis-text" }, `${val.toFixed(0)}%`));
+    }
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: pad.top + plotH, x2: W - pad.right, y2: pad.top + plotH, stroke: "#CDD5D0", "stroke-width": 1.2 }));
+
+    const slotW = plotW / Math.max(1, bins.length);
+    const barW = Math.max(6, slotW * 0.36);
+    const unsafePts = [];
+    const safePts = [];
+
+    bins.forEach((bin, idx) => {
+      const cx = pad.left + (idx + 0.5) * slotW;
+      const pctUnsafe = Number(bin.pct_unsafe || 0);
+      const pctSafe = Number(bin.pct_safe || 0);
+
+      const hUnsafe = pctUnsafe === 0 ? 0 : Math.max(2, (pctUnsafe / yMax) * plotH);
+      const hSafe = pctSafe === 0 ? 0 : Math.max(2, (pctSafe / yMax) * plotH);
+
+      const yUnsafe = pad.top + plotH - hUnsafe;
+      const ySafe = pad.top + plotH - hSafe;
+      const baseY = pad.top + plotH;
+
+      unsafePts.push({ x: cx, y: yUnsafe });
+      safePts.push({ x: cx, y: ySafe });
+
+      const rUnsafe = svgEl("rect", {
+        x: cx - barW - 1,
+        y: prefersReducedMotion() ? yUnsafe : baseY,
+        width: barW,
+        height: prefersReducedMotion() ? hUnsafe : 0,
+        rx: 3,
+        fill: "rgba(185, 56, 44, 0.25)",
+        stroke: "#B9382C",
+        "stroke-width": 1.1,
+      });
+
+      const rSafe = svgEl("rect", {
+        x: cx + 1,
+        y: prefersReducedMotion() ? ySafe : baseY,
+        width: barW,
+        height: prefersReducedMotion() ? hSafe : 0,
+        rx: 3,
+        fill: "rgba(19, 122, 85, 0.28)",
+        stroke: "#137A55",
+        "stroke-width": 1.1,
+      });
+
+      if (!prefersReducedMotion()) {
+        const delay = idx * 32;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            rUnsafe.style.transition = `y 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, height 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms`;
+            rUnsafe.setAttribute("y", String(yUnsafe));
+            rUnsafe.setAttribute("height", String(hUnsafe));
+
+            rSafe.style.transition = `y 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay + 30}ms, height 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay + 30}ms`;
+            rSafe.setAttribute("y", String(ySafe));
+            rSafe.setAttribute("height", String(hSafe));
+          });
+        });
+      }
+
+      svg.appendChild(rUnsafe);
+      svg.appendChild(rSafe);
+
+      if (idx % 2 === 0 || idx === bins.length - 1) {
+        const tickLabel = bin.end < 0.1 ? bin.start.toFixed(3) : bin.start < 2 ? bin.start.toFixed(2) : bin.start.toFixed(1);
+        svg.appendChild(svgEl("text", { x: pad.left + idx * slotW, y: pad.top + plotH + 16, "text-anchor": "middle", class: "hydro-axis-text" }, tickLabel));
+      }
+    });
+
+    if (unsafePts.length > 1) {
+      const pUnsafe = svgEl("path", { d: buildSmoothPath(unsafePts), fill: "none", stroke: "#B9382C", "stroke-width": 2.1, "stroke-linecap": "round" });
+      const pSafe = svgEl("path", { d: buildSmoothPath(safePts), fill: "none", stroke: "#137A55", "stroke-width": 2.1, "stroke-linecap": "round" });
+      animateStrokeDraw(pUnsafe, 900, 80);
+      animateStrokeDraw(pSafe, 900, 140);
+      svg.appendChild(pUnsafe);
+      svg.appendChild(pSafe);
+    }
+
+    if (bins.length) {
+      const minX = bins[0].start;
+      const maxX = bins[bins.length - 1].end;
+      if (Number.isFinite(guideline) && guideline >= minX && guideline <= maxX && maxX > minX) {
+        const gx = pad.left + ((guideline - minX) / (maxX - minX)) * plotW;
+        svg.appendChild(
+          svgEl("line", {
+            x1: gx,
+            y1: pad.top,
+            x2: gx,
+            y2: pad.top + plotH,
+            stroke: "#B4690E",
+            "stroke-width": 1.6,
+            "stroke-dasharray": "5 4",
+          })
+        );
+        const gAnchor = gx > pad.left + plotW * 0.7 ? "end" : "start";
+        const gLabelX = gAnchor === "end" ? gx - 5 : gx + 5;
+        svg.appendChild(
+          svgEl(
+            "text",
+            { x: gLabelX, y: pad.top + 11, "text-anchor": gAnchor, class: "hydro-axis-text", style: "fill:#B4690E; font-weight:700" },
+            `Baku Mutu ${guideline}`
+          )
+        );
+      }
+    }
+
+    svg.appendChild(
+      svgEl("text", { x: pad.left + plotW / 2, y: H - 5, "text-anchor": "middle", class: "hydro-axis-title" }, `Konsentrasi ${config.label || ""} (${unit})`)
+    );
+
+    // Interactive hover columns per bin
+    bins.forEach((bin, idx) => {
+      const hit = svgEl("rect", {
+        x: pad.left + idx * slotW,
+        y: pad.top,
+        width: slotW,
+        height: plotH,
+        fill: "transparent",
+        style: "cursor:crosshair",
+      });
+      hit.addEventListener("mousemove", (ev) => {
+        positionTooltip(
+          wrap,
+          tooltip,
+          ev.clientX,
+          ev.clientY,
+          `<div class="tip-title">${bin.start} – ${bin.end} ${escapeHtml(unit)}</div>
+           <div class="tip-row"><span class="tip-dot" style="background:#137A55"></span><span>Aman (1)</span><strong>${bin.pct_safe}% (${bin.count_safe})</strong></div>
+           <div class="tip-row"><span class="tip-dot" style="background:#B9382C"></span><span>Tidak Aman (0)</span><strong>${bin.pct_unsafe}% (${bin.count_unsafe})</strong></div>`
+        );
+      });
+      hit.addEventListener("mouseleave", () => hideTooltip(tooltip));
+      svg.appendChild(hit);
+    });
+
+    svgHolder.appendChild(svg);
+  }
+
+  // =========================================================================
+  // 7. COMPARISON PROFILE CHART (Sampel Uji vs Rata-rata Air Aman & Baku Mutu)
+  // =========================================================================
+  function renderComparisonProfileChart(container, config) {
+    if (!container) return;
+    const items = config.items || [];
+    const legendItems = [
+      { label: "Sampel Uji (Aman)", color: "#0F6B73", locked: true },
+      { label: "Sampel Uji (Melebihi Batas)", color: "#B9382C", locked: true },
+      { label: "Rata-rata Air Aman", color: "#6BAE92", locked: true },
+      { label: "Baku Mutu Referensi", color: "#B4690E", dashed: true, locked: true },
+    ];
+    const { wrap, svgHolder, tooltip } = createShell(container, legendItems);
+
+    const W = Math.max(400, container.clientWidth || 460);
+    const rowH = 34;
+    const pad = { top: 8, right: 64, bottom: 24, left: 112 };
+    const H = Math.max(240, pad.top + pad.bottom + items.length * rowH);
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
+
+    [0, 0.5, 1].forEach((frac) => {
+      const x = pad.left + frac * plotW;
+      svg.appendChild(svgEl("line", { x1: x, y1: pad.top, x2: x, y2: pad.top + plotH, stroke: "#EDF0EE", "stroke-width": 1 }));
+    });
+    svg.appendChild(
+      svgEl("text", { x: pad.left + plotW / 2, y: pad.top + plotH + 16, "text-anchor": "middle", class: "hydro-axis-text" }, "Skala Relatif per Parameter (Tooltip = Nilai Riil)")
+    );
+
+    items.forEach((item, idx) => {
+      const topY = pad.top + idx * rowH + 5;
+      const scale = Math.max(Number(item.scale_max || 1), 1e-6);
+      const valW = Math.max(2, Math.min(plotW, (item.value / scale) * plotW));
+      const meanW = Math.max(2, Math.min(plotW, (item.safe_mean / scale) * plotW));
+      const guideX = pad.left + Math.min(plotW, (item.guideline / scale) * plotW);
+      const sampleColor = item.exceeded ? "#B9382C" : "#0F6B73";
+
+      svg.appendChild(svgEl("text", { x: pad.left - 8, y: topY + 15, "text-anchor": "end", class: "hydro-axis-label" }, item.label));
+
+      const barSample = svgEl("rect", {
+        x: pad.left,
+        y: topY,
+        width: prefersReducedMotion() ? valW : 0,
+        height: 9,
+        rx: 3,
+        fill: sampleColor,
+      });
+      const barMean = svgEl("rect", {
+        x: pad.left,
+        y: topY + 11,
+        width: prefersReducedMotion() ? meanW : 0,
+        height: 8,
+        rx: 3,
+        fill: "#6BAE92",
+      });
+
+      if (!prefersReducedMotion()) {
+        const delay = idx * 45;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            barSample.style.transition = `width 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms`;
+            barSample.setAttribute("width", String(valW));
+            barMean.style.transition = `width 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay + 40}ms`;
+            barMean.setAttribute("width", String(meanW));
+          });
+        });
+      }
+
+      svg.appendChild(barSample);
+      svg.appendChild(barMean);
+
+      // Guideline vertical tick + diamond
+      svg.appendChild(svgEl("line", { x1: guideX, y1: topY - 2, x2: guideX, y2: topY + 21, stroke: "#B4690E", "stroke-width": 1.6 }));
+      svg.appendChild(
+        svgEl("polygon", {
+          points: `${guideX},${topY - 4} ${guideX + 3.5},${topY - 0.5} ${guideX},${topY + 3} ${guideX - 3.5},${topY - 0.5}`,
+          fill: "#B4690E",
+        })
+      );
+
+      // Value readout on right
+      const valText = item.value >= 1 ? item.value.toFixed(2) : item.value.toFixed(3);
+      svg.appendChild(
+        svgEl(
+          "text",
+          { x: pad.left + plotW + 6, y: topY + 14, class: "hydro-axis-text", style: `fill:${sampleColor}; font-weight:600` },
+          valText
+        )
+      );
+
+      const hit = svgEl("rect", {
+        x: pad.left,
+        y: topY - 2,
+        width: plotW,
+        height: rowH - 4,
+        fill: "transparent",
+        style: "cursor:pointer",
+      });
+      hit.addEventListener("mousemove", (ev) => {
+        positionTooltip(
+          wrap,
+          tooltip,
+          ev.clientX,
+          ev.clientY,
+          `<div class="tip-title">${escapeHtml(item.label)} (${escapeHtml(item.unit)})</div>
+           <div class="tip-row"><span class="tip-dot" style="background:${sampleColor}"></span><span>Sampel Uji</span><strong>${item.value} ${escapeHtml(item.unit)}</strong></div>
+           <div class="tip-row"><span class="tip-dot" style="background:#6BAE92"></span><span>Rata-rata Air Aman</span><strong>${item.safe_mean} ${escapeHtml(item.unit)}</strong></div>
+           <div class="tip-row"><span class="tip-dot" style="background:#B4690E"></span><span>Baku Mutu</span><strong>${item.guideline} ${escapeHtml(item.unit)}</strong></div>`
+        );
+      });
+      hit.addEventListener("mouseleave", () => hideTooltip(tooltip));
+      svg.appendChild(hit);
+    });
+
+    svgHolder.appendChild(svg);
+  }
+
+  // =========================================================================
+  // 8. SIGMOID DECISION CURVE (Kurva Aktivasi Output BPNN & Posisi Sampel)
+  // =========================================================================
+  function renderSigmoidDecisionChart(container, config) {
+    if (!container) return;
+    const logitZ = Number(config.logitZ ?? 0);
+    const probSafe = Number(config.probSafe ?? 0.5);
+    const threshold = Number(config.threshold ?? 0.5);
+    const thresholdLogit = Number(config.thresholdLogit ?? 0);
+    const isSafe = Number(config.prediction) === 1;
+    const sampleColor = isSafe ? "#137A55" : "#B9382C";
+
+    const legendItems = [
+      { label: "Kurva Sigmoid σ(z)", color: "#0F6B73", locked: true },
+      { label: `Threshold ${(threshold * 100).toFixed(0)}%`, color: "#B4690E", dashed: true, locked: true },
+      { label: `Sampel (${isSafe ? "Aman" : "Tidak Aman"})`, color: sampleColor, locked: true },
+    ];
+    const { wrap, svgHolder, tooltip } = createShell(container, legendItems);
+
+    const W = Math.max(420, container.clientWidth || 480);
+    const H = config.height || 235;
+    const pad = { top: 18, right: 18, bottom: 38, left: 48 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const maxZ = Math.max(6, Math.ceil(Math.max(Math.abs(logitZ), Math.abs(thresholdLogit)) + 1));
+    const xMin = -maxZ;
+    const xMax = maxZ;
+    const xScale = (z) => pad.left + ((z - xMin) / (xMax - xMin)) * plotW;
+    const yScale = (p) => pad.top + plotH - p * plotH;
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
+
+    // Decision zones
+    const yThresh = yScale(threshold);
+    svg.appendChild(svgEl("rect", { x: pad.left, y: pad.top, width: plotW, height: Math.max(0, yThresh - pad.top), fill: "rgba(19, 122, 85, 0.06)" }));
+    svg.appendChild(svgEl("rect", { x: pad.left, y: yThresh, width: plotW, height: Math.max(0, pad.top + plotH - yThresh), fill: "rgba(185, 56, 44, 0.05)" }));
+    svg.appendChild(svgEl("text", { x: pad.left + 8, y: pad.top + 13, class: "hydro-axis-text", style: "fill:#137A55; font-weight:700" }, "ZONA AMAN (1)"));
+    svg.appendChild(svgEl("text", { x: W - pad.right - 8, y: pad.top + plotH - 8, "text-anchor": "end", class: "hydro-axis-text", style: "fill:#B9382C; font-weight:700" }, "ZONA TIDAK AMAN (0)"));
+
+    // Grid & Y ticks
+    [0, 0.25, 0.5, 0.75, 1].forEach((p) => {
+      const y = yScale(p);
+      svg.appendChild(svgEl("line", { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: "#E4E8E5", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x: pad.left - 8, y: y + 4, "text-anchor": "end", class: "hydro-axis-text" }, `${Math.round(p * 100)}%`));
+    });
+
+    // X ticks (z)
+    const stepZ = maxZ > 8 ? 4 : 2;
+    for (let z = -maxZ; z <= maxZ; z += stepZ) {
+      const x = xScale(z);
+      svg.appendChild(svgEl("line", { x1: x, y1: pad.top, x2: x, y2: pad.top + plotH, stroke: z === 0 ? "#D5DCD7" : "#F1F4F2", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x, y: pad.top + plotH + 16, "text-anchor": "middle", class: "hydro-axis-text" }, String(z)));
+    }
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: pad.top + plotH, x2: W - pad.right, y2: pad.top + plotH, stroke: "#CDD5D0", "stroke-width": 1.2 }));
+
+    // Threshold cross lines
+    const xThresh = xScale(thresholdLogit);
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: yThresh, x2: W - pad.right, y2: yThresh, stroke: "#B4690E", "stroke-width": 1.4, "stroke-dasharray": "5 4" }));
+    svg.appendChild(svgEl("line", { x1: xThresh, y1: pad.top, x2: xThresh, y2: pad.top + plotH, stroke: "#B4690E", "stroke-width": 1.2, "stroke-dasharray": "4 4", opacity: 0.7 }));
+
+    // Sigmoid curve points
+    const pts = [];
+    const steps = 80;
+    for (let i = 0; i <= steps; i++) {
+      const z = xMin + ((xMax - xMin) * i) / steps;
+      const p = 1 / (1 + Math.exp(-z));
+      pts.push({ x: xScale(z), y: yScale(p) });
+    }
+    const sigPath = svgEl("path", {
+      d: buildLinearPath(pts),
+      fill: "none",
+      stroke: "#0F6B73",
+      "stroke-width": 2.4,
+      "stroke-linecap": "round",
+    });
+    animateStrokeDraw(sigPath, 850, 0);
+    svg.appendChild(sigPath);
+
+    // Sample projection + point
+    const sx = xScale(Math.max(xMin, Math.min(xMax, logitZ)));
+    const sy = yScale(probSafe);
+    svg.appendChild(svgEl("line", { x1: sx, y1: sy, x2: sx, y2: pad.top + plotH, stroke: sampleColor, "stroke-width": 1.2, "stroke-dasharray": "3 3", opacity: 0.85 }));
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: sy, x2: sx, y2: sy, stroke: sampleColor, "stroke-width": 1.2, "stroke-dasharray": "3 3", opacity: 0.85 }));
+    svg.appendChild(svgEl("circle", { cx: sx, cy: sy, r: 9, fill: sampleColor, opacity: 0.16 }));
+    svg.appendChild(svgEl("circle", { cx: sx, cy: sy, r: 5.2, fill: sampleColor, stroke: "#FFFFFF", "stroke-width": 2 }));
+
+    const labelAnchor = sx > pad.left + plotW * 0.62 ? "end" : "start";
+    const labelDx = labelAnchor === "end" ? -10 : 10;
+    const labelY = sy < pad.top + 28 ? sy + 16 : sy - 10;
+    svg.appendChild(
+      svgEl(
+        "text",
+        { x: sx + labelDx, y: labelY, "text-anchor": labelAnchor, class: "hydro-axis-text", style: `fill:${sampleColor}; font-weight:700` },
+        `z=${logitZ.toFixed(2)} · ${(probSafe * 100).toFixed(1)}%`
+      )
+    );
+
+    svg.appendChild(svgEl("text", { x: pad.left + plotW / 2, y: H - 5, "text-anchor": "middle", class: "hydro-axis-title" }, "Skor Logit Output Layer (z)"));
+
+    // Hover inspector along Sigmoid curve
+    const hoverDot = svgEl("circle", { cx: sx, cy: sy, r: 4, fill: "#0F6B73", stroke: "#FFFFFF", "stroke-width": 1.5, class: "hidden" });
+    svg.appendChild(hoverDot);
+
+    const hit = svgEl("rect", { x: pad.left, y: pad.top, width: plotW, height: plotH, fill: "transparent", style: "cursor:crosshair" });
+    hit.addEventListener("mousemove", (ev) => {
+      const rect = svg.getBoundingClientRect();
+      const relX = ((ev.clientX - rect.left) / rect.width) * W;
+      const clampedX = Math.max(pad.left, Math.min(W - pad.right, relX));
+      const zVal = xMin + ((clampedX - pad.left) / (plotW || 1)) * (xMax - xMin);
+      const pVal = 1 / (1 + Math.exp(-zVal));
+      hoverDot.setAttribute("cx", String(xScale(zVal)));
+      hoverDot.setAttribute("cy", String(yScale(pVal)));
+      hoverDot.classList.remove("hidden");
+      positionTooltip(
+        wrap,
+        tooltip,
+        ev.clientX,
+        ev.clientY,
+        `<div class="tip-title">Kurva Sigmoid σ(z)</div>
+         <div class="tip-row"><span class="tip-dot" style="background:#0F6B73"></span><span>Logit z</span><strong>${zVal.toFixed(2)}</strong></div>
+         <div class="tip-row"><span class="tip-dot" style="background:${pVal >= threshold ? "#137A55" : "#B9382C"}"></span><span>P(Aman)</span><strong>${(pVal * 100).toFixed(2)}%</strong></div>`
+      );
+    });
+    hit.addEventListener("mouseleave", () => {
+      hoverDot.classList.add("hidden");
+      hideTooltip(tooltip);
+    });
+    svg.appendChild(hit);
+
+    svgHolder.appendChild(svg);
+  }
+
+  // =========================================================================
+  // 9. SCORE DISTRIBUTION POSITION CHART (Posisi Sampel vs Populasi Test Set)
+  // =========================================================================
+  function renderScorePositionChart(container, config) {
+    if (!container) return;
+    const bins = config.bins || [];
+    const sampleProb = Number(config.sampleProb ?? 0.5);
+    const threshold = Number(config.threshold ?? 0.5);
+    const percentile = Number(config.percentile ?? 50);
+    const isSafe = Number(config.prediction) === 1;
+    const sampleColor = isSafe ? "#137A55" : "#B9382C";
+
+    const legendItems = [
+      { label: "Populasi Tidak Aman (Test)", color: "#B9382C", locked: true },
+      { label: "Populasi Aman (Test)", color: "#137A55", locked: true },
+      { label: `Threshold ${(threshold * 100).toFixed(0)}%`, color: "#B4690E", dashed: true, locked: true },
+      { label: "Posisi Sampel Ini", color: sampleColor, locked: true },
+    ];
+    const { wrap, svgHolder, tooltip } = createShell(container, legendItems);
+
+    const W = Math.max(420, container.clientWidth || 480);
+    const H = config.height || 235;
+    const pad = { top: 22, right: 18, bottom: 38, left: 48 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const maxPct = Math.max(10, ...bins.map((b) => Math.max(Number(b.pct_safe || 0), Number(b.pct_unsafe || 0))));
+    const yMax = Math.ceil(maxPct * 1.15);
+    const xScale = (p) => pad.left + Math.max(0, Math.min(1, p)) * plotW;
+    const yScale = (pct) => pad.top + plotH - (pct / yMax) * plotH;
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
+
+    for (let i = 0; i <= 4; i++) {
+      const val = (yMax * i) / 4;
+      const y = yScale(val);
+      svg.appendChild(svgEl("line", { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: "#E4E8E5", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x: pad.left - 8, y: y + 4, "text-anchor": "end", class: "hydro-axis-text" }, `${val.toFixed(0)}%`));
+    }
+    [0, 0.25, 0.5, 0.75, 1].forEach((p) => {
+      svg.appendChild(svgEl("text", { x: xScale(p), y: pad.top + plotH + 16, "text-anchor": "middle", class: "hydro-axis-text" }, `${Math.round(p * 100)}%`));
+    });
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: pad.top + plotH, x2: W - pad.right, y2: pad.top + plotH, stroke: "#CDD5D0", "stroke-width": 1.2 }));
+
+    const unsafePts = [];
+    const safePts = [];
+    bins.forEach((b) => {
+      const mid = (b.start + b.end) / 2;
+      unsafePts.push({ x: xScale(mid), y: yScale(Number(b.pct_unsafe || 0)) });
+      safePts.push({ x: xScale(mid), y: yScale(Number(b.pct_safe || 0)) });
+    });
+
+    if (unsafePts.length > 1) {
+      const baseBottom = pad.top + plotH;
+      const dUnsafe = buildSmoothPath(unsafePts);
+      const dSafe = buildSmoothPath(safePts);
+
+      svg.appendChild(
+        svgEl("path", {
+          d: `${dUnsafe} L ${unsafePts[unsafePts.length - 1].x.toFixed(2)} ${baseBottom} L ${unsafePts[0].x.toFixed(2)} ${baseBottom} Z`,
+          fill: "rgba(185, 56, 44, 0.14)",
+          class: "hydro-area-fade",
+        })
+      );
+      svg.appendChild(
+        svgEl("path", {
+          d: `${dSafe} L ${safePts[safePts.length - 1].x.toFixed(2)} ${baseBottom} L ${safePts[0].x.toFixed(2)} ${baseBottom} Z`,
+          fill: "rgba(19, 122, 85, 0.16)",
+          class: "hydro-area-fade",
+        })
+      );
+
+      const pUnsafe = svgEl("path", { d: dUnsafe, fill: "none", stroke: "#B9382C", "stroke-width": 2.2, "stroke-linecap": "round" });
+      const pSafe = svgEl("path", { d: dSafe, fill: "none", stroke: "#137A55", "stroke-width": 2.2, "stroke-linecap": "round" });
+      animateStrokeDraw(pUnsafe, 850, 40);
+      animateStrokeDraw(pSafe, 850, 120);
+      svg.appendChild(pUnsafe);
+      svg.appendChild(pSafe);
+    }
+
+    // Threshold line
+    const tx = xScale(threshold);
+    svg.appendChild(svgEl("line", { x1: tx, y1: pad.top, x2: tx, y2: pad.top + plotH, stroke: "#B4690E", "stroke-width": 1.4, "stroke-dasharray": "5 4" }));
+
+    // Sample position marker line
+    const sx = xScale(sampleProb);
+    svg.appendChild(svgEl("line", { x1: sx, y1: pad.top, x2: sx, y2: pad.top + plotH, stroke: sampleColor, "stroke-width": 2.2 }));
+    svg.appendChild(svgEl("circle", { cx: sx, cy: pad.top + 4, r: 4.5, fill: sampleColor, stroke: "#FFFFFF", "stroke-width": 1.5 }));
+    const sAnchor = sx > pad.left + plotW * 0.65 ? "end" : "start";
+    const sLabelX = sAnchor === "end" ? sx - 7 : sx + 7;
+    svg.appendChild(
+      svgEl(
+        "text",
+        { x: sLabelX, y: pad.top + 11, "text-anchor": sAnchor, class: "hydro-axis-text", style: `fill:${sampleColor}; font-weight:700` },
+        `Sampel ${(sampleProb * 100).toFixed(1)}% (P${percentile.toFixed(0)})`
+      )
+    );
+
+    svg.appendChild(svgEl("text", { x: pad.left + plotW / 2, y: H - 5, "text-anchor": "middle", class: "hydro-axis-title" }, "Skor Probabilitas Kelas Aman P(is_safe = 1)"));
+
+    // Hover columns per bin
+    const slotW = plotW / Math.max(1, bins.length);
+    bins.forEach((bin, idx) => {
+      const hit = svgEl("rect", {
+        x: pad.left + idx * slotW,
+        y: pad.top,
+        width: slotW,
+        height: plotH,
+        fill: "transparent",
+        style: "cursor:crosshair",
+      });
+      hit.addEventListener("mousemove", (ev) => {
+        positionTooltip(
+          wrap,
+          tooltip,
+          ev.clientX,
+          ev.clientY,
+          `<div class="tip-title">Skor ${(bin.start * 100).toFixed(0)}%–${(bin.end * 100).toFixed(0)}%</div>
+           <div class="tip-row"><span class="tip-dot" style="background:#137A55"></span><span>Populasi Aman</span><strong>${bin.pct_safe}% (${bin.count_safe})</strong></div>
+           <div class="tip-row"><span class="tip-dot" style="background:#B9382C"></span><span>Populasi Tidak Aman</span><strong>${bin.pct_unsafe}% (${bin.count_unsafe})</strong></div>`
+        );
+      });
+      hit.addEventListener("mouseleave", () => hideTooltip(tooltip));
+      svg.appendChild(hit);
+    });
+
+    svgHolder.appendChild(svg);
+  }
+
+  // =========================================================================
+  // 10. BATCH SIGMOID SCATTER CURVE (Sebaran Sampel CSV pada Kurva Sigmoid)
+  // =========================================================================
+  function renderBatchSigmoidScatterChart(container, config) {
+    if (!container) return;
+    const points = config.points || [];
+    const threshold = Number(config.threshold ?? 0.5);
+    const thClip = Math.min(Math.max(threshold, 1e-6), 1 - 1e-6);
+    const thresholdLogit = Math.log(thClip / (1 - thClip));
+
+    const safePtsCount = points.filter((p) => p.pred === 1).length;
+    const unsafePtsCount = points.length - safePtsCount;
+
+    const legendItems = [
+      { label: "Kurva Sigmoid σ(z)", color: "#0F6B73", locked: true },
+      { label: `Threshold ${(threshold * 100).toFixed(0)}%`, color: "#B4690E", dashed: true, locked: true },
+      { label: `Aman (${safePtsCount} titik)`, color: "#137A55", locked: true },
+      { label: `Tidak Aman (${unsafePtsCount} titik)`, color: "#B9382C", locked: true },
+    ];
+    const { wrap, svgHolder, tooltip } = createShell(container, legendItems);
+
+    const W = Math.max(460, container.clientWidth || 540);
+    const H = config.height || 265;
+    const pad = { top: 18, right: 18, bottom: 38, left: 48 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const maxAbsZ = Math.max(
+      6,
+      Math.ceil(Math.max(Math.abs(thresholdLogit), ...points.map((p) => Math.abs(Number(p.logit_z || 0)))) + 0.5)
+    );
+    const xMin = -Math.min(14, maxAbsZ);
+    const xMax = Math.min(14, maxAbsZ);
+    const xScale = (z) => pad.left + ((Math.max(xMin, Math.min(xMax, z)) - xMin) / (xMax - xMin)) * plotW;
+    const yScale = (p) => pad.top + plotH - p * plotH;
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
+
+    const yThresh = yScale(threshold);
+    svg.appendChild(svgEl("rect", { x: pad.left, y: pad.top, width: plotW, height: Math.max(0, yThresh - pad.top), fill: "rgba(19, 122, 85, 0.06)" }));
+    svg.appendChild(svgEl("rect", { x: pad.left, y: yThresh, width: plotW, height: Math.max(0, pad.top + plotH - yThresh), fill: "rgba(185, 56, 44, 0.05)" }));
+    svg.appendChild(svgEl("text", { x: pad.left + 8, y: pad.top + 13, class: "hydro-axis-text", style: "fill:#137A55; font-weight:700" }, "ZONA AMAN (1)"));
+    svg.appendChild(svgEl("text", { x: W - pad.right - 8, y: pad.top + plotH - 8, "text-anchor": "end", class: "hydro-axis-text", style: "fill:#B9382C; font-weight:700" }, "ZONA TIDAK AMAN (0)"));
+
+    [0, 0.25, 0.5, 0.75, 1].forEach((p) => {
+      const y = yScale(p);
+      svg.appendChild(svgEl("line", { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: "#E4E8E5", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x: pad.left - 8, y: y + 4, "text-anchor": "end", class: "hydro-axis-text" }, `${Math.round(p * 100)}%`));
+    });
+
+    const stepZ = xMax > 8 ? 4 : 2;
+    for (let z = xMin; z <= xMax; z += stepZ) {
+      const x = xScale(z);
+      svg.appendChild(svgEl("line", { x1: x, y1: pad.top, x2: x, y2: pad.top + plotH, stroke: z === 0 ? "#D5DCD7" : "#F1F4F2", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x, y: pad.top + plotH + 16, "text-anchor": "middle", class: "hydro-axis-text" }, String(z)));
+    }
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: pad.top + plotH, x2: W - pad.right, y2: pad.top + plotH, stroke: "#CDD5D0", "stroke-width": 1.2 }));
+
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: yThresh, x2: W - pad.right, y2: yThresh, stroke: "#B4690E", "stroke-width": 1.4, "stroke-dasharray": "5 4" }));
+    const xThresh = xScale(thresholdLogit);
+    svg.appendChild(svgEl("line", { x1: xThresh, y1: pad.top, x2: xThresh, y2: pad.top + plotH, stroke: "#B4690E", "stroke-width": 1.2, "stroke-dasharray": "4 4", opacity: 0.7 }));
+
+    const curvePts = [];
+    for (let i = 0; i <= 80; i++) {
+      const z = xMin + ((xMax - xMin) * i) / 80;
+      curvePts.push({ x: xScale(z), y: yScale(1 / (1 + Math.exp(-z))) });
+    }
+    const curveEl = svgEl("path", { d: buildLinearPath(curvePts), fill: "none", stroke: "#0F6B73", "stroke-width": 2.2, "stroke-linecap": "round" });
+    animateStrokeDraw(curveEl, 850, 0);
+    svg.appendChild(curveEl);
+
+    points.forEach((pt, idx) => {
+      const cx = xScale(Number(pt.logit_z));
+      const cy = yScale(Number(pt.prob));
+      const color = pt.pred === 1 ? "#137A55" : "#B9382C";
+      const dot = svgEl("circle", {
+        cx,
+        cy,
+        r: 4.1,
+        fill: color,
+        "fill-opacity": prefersReducedMotion() ? "0.78" : "0",
+        stroke: "#FFFFFF",
+        "stroke-width": 1.1,
+        style: "cursor:pointer",
+      });
+
+      if (!prefersReducedMotion()) {
+        const delay = Math.min(600, idx * 4);
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            dot.style.transition = `fill-opacity 350ms ease ${delay}ms, r 0.14s ease`;
+            dot.setAttribute("fill-opacity", "0.78");
+          });
+        });
+      }
+
+      dot.addEventListener("mouseenter", () => dot.setAttribute("r", "6"));
+      dot.addEventListener("mousemove", (ev) => {
+        positionTooltip(
+          wrap,
+          tooltip,
+          ev.clientX,
+          ev.clientY,
+          `<div class="tip-title">Baris CSV #${pt.row_index}</div>
+           <div class="tip-row"><span class="tip-dot" style="background:${color}"></span><span>Prediksi</span><strong>${pt.pred === 1 ? "Aman (1)" : "Tidak Aman (0)"}</strong></div>
+           <div class="tip-row"><span class="tip-dot" style="background:#0F6B73"></span><span>P(Aman) / Logit</span><strong>${(pt.prob * 100).toFixed(2)}% (z=${pt.logit_z})</strong></div>`
+        );
+      });
+      dot.addEventListener("mouseleave", () => {
+        dot.setAttribute("r", "4.1");
+        hideTooltip(tooltip);
+      });
+      svg.appendChild(dot);
+    });
+
+    svg.appendChild(svgEl("text", { x: pad.left + plotW / 2, y: H - 5, "text-anchor": "middle", class: "hydro-axis-title" }, "Skor Logit Sampel CSV (z)"));
+    svgHolder.appendChild(svg);
+  }
+
+  // =========================================================================
+  // 11. HORIZONTAL PERCENT BAR CHART (Top Pelanggaran Baku Mutu CSV)
+  // =========================================================================
+  function renderHorizontalPercentBarChart(container, config) {
+    if (!container) return;
+    const items = config.items || [];
+    const { wrap, svgHolder, tooltip } = createShell(container, []);
+
+    const W = Math.max(420, container.clientWidth || 480);
+    const rowH = 29;
+    const pad = { top: 8, right: 64, bottom: 26, left: 122 };
+    const H = Math.max(230, pad.top + pad.bottom + items.length * rowH);
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
+
+    [0, 25, 50, 75, 100].forEach((pct) => {
+      const x = pad.left + (pct / 100) * plotW;
+      svg.appendChild(svgEl("line", { x1: x, y1: pad.top, x2: x, y2: pad.top + plotH, stroke: pct === 0 ? "#CDD5D0" : "#EDF0EE", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x, y: pad.top + plotH + 16, "text-anchor": "middle", class: "hydro-axis-text" }, `${pct}%`));
+    });
+
+    items.forEach((item, idx) => {
+      const cy = pad.top + idx * rowH + rowH / 2;
+      const barH = 16;
+      const y = cy - barH / 2;
+      const pct = Math.max(0, Math.min(100, Number(item.pct || 0)));
+      const targetW = pct === 0 ? 2 : Math.max(3, (pct / 100) * plotW);
+      const color = pct >= 50 ? "#B9382C" : pct >= 20 ? "#C97A1B" : "#0F6B73";
+
+      svg.appendChild(svgEl("text", { x: pad.left - 8, y: cy + 4, "text-anchor": "end", class: "hydro-axis-label" }, item.label));
+      svg.appendChild(svgEl("rect", { x: pad.left, y, width: plotW, height: barH, rx: 4, fill: "#F1F4F2" }));
+
+      const rect = svgEl("rect", {
+        x: pad.left,
+        y,
+        width: prefersReducedMotion() ? targetW : 0,
+        height: barH,
+        rx: 4,
+        fill: color,
+        class: "hydro-bar-rect",
+      });
+
+      if (!prefersReducedMotion()) {
+        const delay = idx * 45;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            rect.style.transition = `width 650ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 0.15s ease`;
+            rect.setAttribute("width", String(targetW));
+          });
+        });
+      }
+
+      svg.appendChild(rect);
+      svg.appendChild(
+        svgEl(
+          "text",
+          { x: pad.left + plotW + 6, y: cy + 4, class: "hydro-axis-text", style: `fill:${color}; font-weight:600` },
+          `${pct.toFixed(1)}%`
+        )
+      );
+
+      const hit = svgEl("rect", { x: pad.left, y: y - 3, width: plotW, height: barH + 6, fill: "transparent", style: "cursor:pointer" });
+      hit.addEventListener("mousemove", (ev) => {
+        positionTooltip(
+          wrap,
+          tooltip,
+          ev.clientX,
+          ev.clientY,
+          `<div class="tip-title">${escapeHtml(item.label)}</div>
+           <div class="tip-row"><span class="tip-dot" style="background:${color}"></span><span>Melewati Batas</span><strong>${item.count.toLocaleString("id-ID")} baris (${pct.toFixed(2)}%)</strong></div>
+           <div class="tip-row"><span class="tip-dot" style="background:#7C878D"></span><span>Baku Mutu Ref</span><strong>${item.guideline} ${escapeHtml(item.unit)}</strong></div>`
+        );
+      });
+      hit.addEventListener("mouseleave", () => hideTooltip(tooltip));
+      svg.appendChild(hit);
+    });
+
+    svgHolder.appendChild(svg);
+  }
+
   window.HydroCharts = {
     renderLineChart,
     renderDonutChart,
     renderGroupedBarChart,
     renderDivergingBarChart,
     renderHistogramChart,
+    renderDualDistributionChart,
+    renderComparisonProfileChart,
+    renderSigmoidDecisionChart,
+    renderScorePositionChart,
+    renderBatchSigmoidScatterChart,
+    renderHorizontalPercentBarChart,
   };
 })();

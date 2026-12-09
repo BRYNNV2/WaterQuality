@@ -42,15 +42,21 @@
 
   const state = {
     metadata: null,
+    eda: null,
+    thresholdAnalysis: null,
     activeView: "overview",
     historyMetric: "loss",
     selectedCmIndex: 0,
     activeFeatureGroup: "all",
+    selectedEdaFeature: "aluminium",
+    corrLimit: 10,
     featureValues: {},
     lastPrediction: null,
     selectedBatchFile: null,
     batchResult: null,
     batchFilter: "all",
+    batchCurveMode: "roc",
+    predictMode: "batch",
     lightboxIndex: 0,
   };
 
@@ -169,8 +175,23 @@
       renderOverviewCharts();
     } else if (viewName === "experiments") {
       renderExperimentsCharts();
-    } else if (viewName === "predict" && !state.lastPrediction) {
-      runSinglePrediction(true);
+      if (state.thresholdAnalysis) {
+        renderThresholdAnalysis();
+      } else {
+        loadThresholdAnalysis();
+      }
+    } else if (viewName === "dataset") {
+      if (state.eda) {
+        renderEdaCharts();
+      } else {
+        loadEdaAnalytics();
+      }
+    } else if (viewName === "predict") {
+      if (state.predictMode === "single" && !state.lastPrediction) {
+        runSinglePrediction(true);
+      } else if (state.predictMode === "batch" && state.batchResult) {
+        requestAnimationFrame(() => renderBatchCharts(state.batchResult));
+      }
     }
   }
 
@@ -359,7 +380,9 @@
       thresholdValue.textContent = Number(thresholdSlider.value).toFixed(2);
     });
     thresholdSlider.addEventListener("change", () => {
-      if (state.lastPrediction) {
+      if (state.predictMode === "batch" && state.selectedBatchFile) {
+        runBatchPrediction();
+      } else if (state.lastPrediction) {
         runSinglePrediction(true);
       }
     });
@@ -369,10 +392,13 @@
         document.querySelectorAll("[data-predict-mode]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         const mode = btn.dataset.predictMode;
+        state.predictMode = mode;
         document.getElementById("predictSinglePanel").classList.toggle("active", mode === "single");
         document.getElementById("predictBatchPanel").classList.toggle("active", mode === "batch");
         if (mode === "batch" && state.batchResult) {
           requestAnimationFrame(() => renderBatchCharts(state.batchResult));
+        } else if (mode === "single" && !state.lastPrediction) {
+          runSinglePrediction(true);
         }
       });
     });
@@ -529,10 +555,73 @@
 
     document.getElementById("probSafeVal").textContent = `${(result.prob_safe * 100).toFixed(2)}%`;
     document.getElementById("probUnsafeVal").textContent = `${(result.prob_unsafe * 100).toFixed(2)}%`;
-    document.getElementById("exceedCountVal").textContent = `${result.exceedance_count} / 20`;
+    document.getElementById("exceedCountVal").textContent = `${result.exceedance_count} / 20 melewati batas`;
 
+    const pClip = Math.min(Math.max(result.prob_safe, 1e-6), 1 - 1e-6);
+    const logitZ = Number.isFinite(result.logit_z) ? result.logit_z : Math.log(pClip / (1 - pClip));
+    const thClip = Math.min(Math.max(result.threshold, 1e-6), 1 - 1e-6);
+    const thresholdLogit = Number.isFinite(result.threshold_logit) ? result.threshold_logit : Math.log(thClip / (1 - thClip));
+    const margin = Number.isFinite(result.decision_margin) ? result.decision_margin : result.prob_safe - result.threshold;
+
+    document.getElementById("logitVal").textContent = `${logitZ >= 0 ? "+" : ""}${logitZ.toFixed(2)}`;
+    const marginEl = document.getElementById("marginVal");
+    marginEl.textContent = `${margin >= 0 ? "+" : ""}${(margin * 100).toFixed(2)}%`;
+    marginEl.className = `prob-val mono ${margin >= 0 ? "text-safe" : "text-unsafe"}`;
+
+    renderSigmoidDecisionChart(result, logitZ, thresholdLogit);
+    renderScorePositionChart(result);
     renderImpactChart(result.top_impacts);
+    renderSampleProfileChart(result.sample_profile);
     renderExceedanceList(result.exceedances);
+  }
+
+  function renderSigmoidDecisionChart(result, logitZ, thresholdLogit) {
+    const host = document.getElementById("sigmoidDecisionChart");
+    if (!host || !window.HydroCharts) return;
+    window.HydroCharts.renderSigmoidDecisionChart(host, {
+      logitZ,
+      probSafe: result.prob_safe,
+      threshold: result.threshold,
+      thresholdLogit,
+      prediction: result.prediction,
+      height: 235,
+    });
+  }
+
+  function renderScorePositionChart(result) {
+    const host = document.getElementById("sampleScoreDistChart");
+    if (!host || !window.HydroCharts) return;
+    const bins = result.score_distribution;
+    if (!Array.isArray(bins) || !bins.length) {
+      renderChartEmptyState(
+        host,
+        "Distribusi Skor Klasifikasi Belum Termuat",
+        "Restart server (python app.py) di terminal agar distribusi populasi Test Set aktif.",
+        () => runSinglePrediction(false)
+      );
+      return;
+    }
+    const pct = Number(result.sample_percentile ?? 50);
+    document.getElementById("scoreDistSubtitle").textContent =
+      `Skor sampel berada pada persentil ke-${pct.toFixed(1)}% dari 1.198 sampel Test Set`;
+    window.HydroCharts.renderScorePositionChart(host, {
+      bins,
+      sampleProb: result.prob_safe,
+      threshold: result.threshold,
+      percentile: pct,
+      prediction: result.prediction,
+      height: 235,
+    });
+  }
+
+  function renderSampleProfileChart(profile) {
+    const host = document.getElementById("sampleProfileChart");
+    if (!host || !window.HydroCharts) return;
+    if (!Array.isArray(profile) || !profile.length) {
+      host.innerHTML = `<p class="empty-note">Profil perbandingan belum tersedia.</p>`;
+      return;
+    }
+    window.HydroCharts.renderComparisonProfileChart(host, { items: profile });
   }
 
   function renderImpactChart(impacts) {
@@ -627,6 +716,17 @@
       if (!state.batchResult) return;
       triggerDownload(state.batchResult.csv_output, "hasil_prediksi_bpnn.csv", "text/csv;charset=utf-8;");
     });
+
+    document.querySelectorAll("#batchCurveModeGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#batchCurveModeGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.batchCurveMode = btn.dataset.batchCurve;
+        if (state.batchResult) {
+          renderBatchClassCurve(state.batchResult);
+        }
+      });
+    });
   }
 
   async function runBatchPrediction() {
@@ -671,6 +771,8 @@
   function renderBatchCharts(data) {
     const donutHost = document.getElementById("batchDonutChart");
     const histHost = document.getElementById("batchHistChart");
+    const sigmoidHost = document.getElementById("batchSigmoidChart");
+    const exceedHost = document.getElementById("batchExceedChart");
     if (!window.HydroCharts) return;
 
     if (donutHost) {
@@ -693,6 +795,211 @@
         height: 235,
       });
     }
+
+    if (sigmoidHost) {
+      if (Array.isArray(data.sigmoid_points) && data.sigmoid_points.length) {
+        document.getElementById("batchSigmoidSubtitle").textContent =
+          `Menampilkan ${data.sigmoid_points.length} titik sampel CSV pada kurva aktivasi σ(z)`;
+        window.HydroCharts.renderBatchSigmoidScatterChart(sigmoidHost, {
+          points: data.sigmoid_points,
+          threshold: Number(data.threshold ?? 0.5),
+          height: 265,
+        });
+      } else {
+        renderChartEmptyState(
+          sigmoidHost,
+          "Kurva Sigmoid Batch Belum Tersedia",
+          "Restart server (python app.py) untuk mengaktifkan sebaran kurva Sigmoid CSV.",
+          runBatchPrediction
+        );
+      }
+    }
+
+    renderBatchClassCurve(data);
+    renderBatchEvalBox(data);
+
+    if (exceedHost) {
+      if (Array.isArray(data.top_exceedances) && data.top_exceedances.length) {
+        window.HydroCharts.renderHorizontalPercentBarChart(exceedHost, {
+          items: data.top_exceedances,
+        });
+      } else {
+        renderChartEmptyState(
+          exceedHost,
+          "Ringkasan Pelanggaran Baku Mutu Belum Tersedia",
+          "Restart server (python app.py) untuk mengaktifkan analisis pelanggaran baku mutu CSV.",
+          runBatchPrediction
+        );
+      }
+    }
+  }
+
+  function renderBatchClassCurve(data) {
+    const host = document.getElementById("batchClassCurveChart");
+    const subtitle = document.getElementById("batchClassCurveSubtitle");
+    if (!host || !window.HydroCharts) return;
+
+    const gtEval = data.ground_truth_eval;
+    const hasRoc = Boolean(gtEval && gtEval.roc_curve && Array.isArray(gtEval.roc_curve.fpr));
+    const useRoc = state.batchCurveMode === "roc" && hasRoc;
+
+    if (useRoc) {
+      subtitle.textContent = `Kurva ROC Aktual CSV (AUC = ${Number(gtEval.roc_auc).toFixed(4)} · ${gtEval.samples} sampel berlabel)`;
+      window.HydroCharts.renderLineChart(host, {
+        xMode: "linear",
+        xDomain: [0, 1],
+        yDomain: [0, 1.02],
+        height: 265,
+        xTitle: "False Positive Rate (1 - Specificity)",
+        yTitle: "True Positive Rate (Recall)",
+        yFormat: (v) => Number(v).toFixed(2),
+        series: [
+          {
+            label: `BPNN Batch ROC (AUC ${Number(gtEval.roc_auc).toFixed(4)})`,
+            color: "#0F6B73",
+            width: 2.4,
+            data: gtEval.roc_curve.fpr.map((fpr, i) => ({ x: fpr, y: gtEval.roc_curve.tpr[i] })),
+          },
+          {
+            label: "Random Baseline (AUC 0.5000)",
+            color: "#9BA5AA",
+            dashed: true,
+            width: 1.4,
+            data: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+          },
+        ],
+      });
+      return;
+    }
+
+    const sens = data.threshold_sensitivity;
+    if (Array.isArray(sens) && sens.length) {
+      subtitle.textContent = hasRoc
+        ? "Sensitivitas persentase kelas Aman vs Tidak Aman pada threshold 0.10–0.90"
+        : "Sensitivitas proporsi kelas Aman vs Tidak Aman (CSV tanpa 2 kelas label is_safe)";
+      window.HydroCharts.renderLineChart(host, {
+        xMode: "linear",
+        xDomain: [0.1, 0.9],
+        yDomain: [0, 102],
+        height: 265,
+        smooth: true,
+        xTitle: "Decision Threshold P(is_safe = 1)",
+        yTitle: "Persentase Sampel CSV (%)",
+        xLabelPrefix: "Threshold = ",
+        xFormat: (v) => v.toFixed(2),
+        yFormat: (v) => `${Math.round(v)}%`,
+        yTooltipFormat: (v) => `${Number(v).toFixed(1)}%`,
+        verticalMarker: {
+          x: Number(data.threshold ?? 0.5),
+          label: `Aktif ${Number(data.threshold ?? 0.5).toFixed(2)}`,
+          color: "#B4690E",
+        },
+        series: [
+          {
+            label: "% Diprediksi Aman (1)",
+            color: "#137A55",
+            width: 2.3,
+            data: sens.map((s) => ({ x: s.threshold, y: s.safe_pct })),
+          },
+          {
+            label: "% Diprediksi Tidak Aman (0)",
+            color: "#B9382C",
+            width: 2.3,
+            data: sens.map((s) => ({ x: s.threshold, y: s.unsafe_pct })),
+          },
+        ],
+      });
+    } else {
+      renderChartEmptyState(
+        host,
+        "Kurva Klasifikasi Batch Belum Tersedia",
+        "Restart server (python app.py) untuk mengaktifkan Kurva ROC & Sensitivitas Threshold CSV.",
+        runBatchPrediction
+      );
+    }
+  }
+
+  function renderBatchEvalBox(data) {
+    const box = document.getElementById("batchEvalMatrixBox");
+    const subtitle = document.getElementById("batchEvalSubtitle");
+    if (!box) return;
+
+    const gtEval = data.ground_truth_eval;
+    if (gtEval && Array.isArray(gtEval.confusion_matrix)) {
+      const [[tn, fp], [fn, tp]] = gtEval.confusion_matrix;
+      const total = Math.max(1, tn + fp + fn + tp);
+      subtitle.textContent = `Evaluasi terhadap kolom is_safe pada CSV (${gtEval.samples.toLocaleString("id-ID")} baris berlabel)`;
+      box.innerHTML = `
+        <div class="cm-grid">
+          <div></div>
+          <div class="cm-axis-head">Pred: Tidak Aman (0)</div>
+          <div class="cm-axis-head">Pred: Aman (1)</div>
+
+          <div class="cm-axis-side">Aktual:<br>Tidak Aman (0)</div>
+          <div class="cm-cell cm-diag">
+            <div class="cm-cell-tag">TN</div>
+            <div class="cm-cell-val">${tn}</div>
+            <div class="cm-cell-pct">${((tn / total) * 100).toFixed(1)}%</div>
+          </div>
+          <div class="cm-cell cm-off">
+            <div class="cm-cell-tag">FP</div>
+            <div class="cm-cell-val">${fp}</div>
+            <div class="cm-cell-pct">${((fp / total) * 100).toFixed(1)}%</div>
+          </div>
+
+          <div class="cm-axis-side">Aktual:<br>Aman (1)</div>
+          <div class="cm-cell cm-off">
+            <div class="cm-cell-tag">FN</div>
+            <div class="cm-cell-val">${fn}</div>
+            <div class="cm-cell-pct">${((fn / total) * 100).toFixed(1)}%</div>
+          </div>
+          <div class="cm-cell cm-diag">
+            <div class="cm-cell-tag">TP</div>
+            <div class="cm-cell-val">${tp}</div>
+            <div class="cm-cell-pct">${((tp / total) * 100).toFixed(1)}%</div>
+          </div>
+        </div>
+        <div class="batch-eval-metrics">
+          <div class="spec-box"><span>Accuracy</span><strong class="mono">${(gtEval.accuracy * 100).toFixed(2)}%</strong></div>
+          <div class="spec-box"><span>Precision</span><strong class="mono">${(gtEval.precision * 100).toFixed(2)}%</strong></div>
+          <div class="spec-box"><span>Recall</span><strong class="mono">${(gtEval.recall * 100).toFixed(2)}%</strong></div>
+          <div class="spec-box"><span>F1-Score</span><strong class="mono">${(gtEval.f1_score * 100).toFixed(2)}%</strong></div>
+        </div>
+      `;
+      return;
+    }
+
+    const tiers = data.confidence_tiers;
+    if (tiers) {
+      subtitle.textContent = "CSV tanpa kolom label is_safe — menampilkan distribusi tingkat keyakinan model";
+      box.innerHTML = `
+        <div class="confidence-tiers-grid">
+          <div class="tier-card safe">
+            <span>Yakin Aman (≥ 80%)</span>
+            <strong class="text-safe">${tiers.high_safe.toLocaleString("id-ID")}</strong>
+            <span>${((tiers.high_safe / data.valid_rows) * 100).toFixed(1)}% sampel</span>
+          </div>
+          <div class="tier-card">
+            <span>Area Batas (20%–80%)</span>
+            <strong>${tiers.borderline.toLocaleString("id-ID")}</strong>
+            <span>${((tiers.borderline / data.valid_rows) * 100).toFixed(1)}% sampel</span>
+          </div>
+          <div class="tier-card unsafe">
+            <span>Yakin Tidak Aman (≤ 20%)</span>
+            <strong class="text-unsafe">${tiers.high_unsafe.toLocaleString("id-ID")}</strong>
+            <span>${((tiers.high_unsafe / data.valid_rows) * 100).toFixed(1)}% sampel</span>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    renderChartEmptyState(
+      box,
+      "Evaluasi Klasifikasi Batch Belum Tersedia",
+      "Restart server (python app.py) untuk mengaktifkan Confusion Matrix & distribusi keyakinan batch.",
+      runBatchPrediction
+    );
   }
 
   function renderBatchResults(data) {
@@ -942,6 +1249,162 @@
     });
   }
 
+  function renderChartEmptyState(host, title, message, onRetry) {
+    if (!host) return;
+    host.innerHTML = `
+      <div class="chart-empty-state">
+        <strong>${title}</strong>
+        <p>${message}</p>
+        <button class="btn btn-outline btn-sm" type="button">Coba Muat Ulang</button>
+      </div>
+    `;
+    const btn = host.querySelector("button");
+    if (btn && onRetry) {
+      btn.addEventListener("click", onRetry);
+    }
+  }
+
+  async function loadThresholdAnalysis() {
+    try {
+      const res = await fetch("/api/threshold-analysis");
+      if (!res.ok) {
+        throw new Error(
+          res.status === 404
+            ? "Endpoint /api/threshold-analysis belum aktif. Restart server (python app.py) di terminal."
+            : `Gagal memuat analisis threshold (HTTP ${res.status}).`
+        );
+      }
+      state.thresholdAnalysis = await res.json();
+      syncThresholdAnalysisControls();
+      renderThresholdAnalysis();
+    } catch (err) {
+      state.thresholdAnalysis = null;
+      renderChartEmptyState(
+        document.getElementById("thresholdCurveChart"),
+        "Analisis Threshold Belum Termuat",
+        err.message,
+        loadThresholdAnalysis
+      );
+    }
+  }
+
+  function initThresholdAnalysis() {
+    const slider = document.getElementById("expThresholdSlider");
+    const applyBtn = document.getElementById("applyOptimalThresholdBtn");
+
+    slider.addEventListener("input", () => {
+      updateThresholdSimulatorReadout(Number(slider.value));
+    });
+
+    applyBtn.addEventListener("click", () => {
+      const th = Number(slider.value).toFixed(2);
+      const predSlider = document.getElementById("thresholdSlider");
+      predSlider.value = th;
+      document.getElementById("thresholdValue").textContent = th;
+      switchView("predict");
+      runSinglePrediction(false);
+    });
+
+    if (state.thresholdAnalysis) {
+      syncThresholdAnalysisControls();
+    } else {
+      renderChartEmptyState(
+        document.getElementById("thresholdCurveChart"),
+        "Analisis Threshold Belum Termuat",
+        "Restart server (python app.py) di terminal jika baru memperbarui kode, lalu klik Coba Muat Ulang.",
+        loadThresholdAnalysis
+      );
+    }
+  }
+
+  function syncThresholdAnalysisControls() {
+    const ta = state.thresholdAnalysis;
+    if (!ta) return;
+    const slider = document.getElementById("expThresholdSlider");
+    const optBadge = document.getElementById("optimalThresholdBadge");
+    optBadge.textContent = `Optimal F1: ${ta.optimal.threshold.toFixed(2)} (F1 ${(ta.optimal.f1_score * 100).toFixed(1)}%)`;
+    slider.value = String(ta.optimal.threshold.toFixed(2));
+    updateThresholdSimulatorReadout(ta.optimal.threshold);
+  }
+
+  function updateThresholdSimulatorReadout(thVal) {
+    const ta = state.thresholdAnalysis;
+    if (!ta || !ta.points.length) return;
+
+    document.getElementById("expThresholdVal").textContent = Number(thVal).toFixed(2);
+    let bestPt = ta.points[0];
+    let minDiff = Math.abs(bestPt.threshold - thVal);
+    for (const pt of ta.points) {
+      const d = Math.abs(pt.threshold - thVal);
+      if (d < minDiff) {
+        minDiff = d;
+        bestPt = pt;
+      }
+    }
+
+    document.getElementById("expThresholdKpis").innerHTML = `
+      <div class="spec-box"><span>Precision</span><strong class="mono">${(bestPt.precision * 100).toFixed(2)}%</strong></div>
+      <div class="spec-box"><span>Recall</span><strong class="mono">${(bestPt.recall * 100).toFixed(2)}%</strong></div>
+      <div class="spec-box"><span>F1-Score</span><strong class="mono">${(bestPt.f1_score * 100).toFixed(2)}%</strong></div>
+      <div class="spec-box"><span>Accuracy</span><strong class="mono">${(bestPt.accuracy * 100).toFixed(2)}%</strong></div>
+      <div class="spec-box"><span>FP (Lolos Bahaya)</span><strong class="mono text-unsafe">${bestPt.fp}</strong></div>
+      <div class="spec-box"><span>FN (Terlewat Aman)</span><strong class="mono">${bestPt.fn}</strong></div>
+    `;
+  }
+
+  function renderThresholdAnalysis() {
+    const host = document.getElementById("thresholdCurveChart");
+    const ta = state.thresholdAnalysis;
+    if (!host || !ta || !window.HydroCharts) return;
+
+    const pts = ta.points;
+    window.HydroCharts.renderLineChart(host, {
+      xMode: "linear",
+      xDomain: [0.1, 0.9],
+      yDomain: [0, 1.05],
+      height: 270,
+      smooth: true,
+      xTitle: "Decision Threshold P(is_safe = 1)",
+      yTitle: "Skor Metrik Evaluasi",
+      xLabelPrefix: "Threshold = ",
+      xFormat: (v) => v.toFixed(2),
+      yFormat: (v) => `${Math.round(v * 100)}%`,
+      yTooltipFormat: (v) => `${(v * 100).toFixed(2)}%`,
+      verticalMarker: {
+        x: ta.optimal.threshold,
+        label: `Optimal ${ta.optimal.threshold.toFixed(2)}`,
+        color: "#B4690E",
+      },
+      series: [
+        {
+          label: "F1-Score (Aman)",
+          color: "#0F6B73",
+          width: 2.5,
+          data: pts.map((p) => ({ x: p.threshold, y: p.f1_score })),
+        },
+        {
+          label: "Precision (Aman)",
+          color: "#3B5B8C",
+          width: 2.2,
+          data: pts.map((p) => ({ x: p.threshold, y: p.precision })),
+        },
+        {
+          label: "Recall (Sensitivity)",
+          color: "#137A55",
+          width: 2.2,
+          data: pts.map((p) => ({ x: p.threshold, y: p.recall })),
+        },
+        {
+          label: "Accuracy",
+          color: "#C97A1B",
+          dashed: true,
+          width: 1.9,
+          data: pts.map((p) => ({ x: p.threshold, y: p.accuracy })),
+        },
+      ],
+    });
+  }
+
   // =========================================================================
   // DATASET, REFERENCES & LIGHTBOX GALLERY
   // =========================================================================
@@ -981,7 +1444,112 @@
     catFilter.addEventListener("change", renderFeatureRefTable);
     renderFeatureRefTable();
 
+    initEdaInteractive();
     renderFiguresGallery();
+  }
+
+  async function loadEdaAnalytics() {
+    try {
+      const res = await fetch("/api/eda-analytics");
+      if (!res.ok) {
+        throw new Error(
+          res.status === 404
+            ? "Endpoint /api/eda-analytics belum aktif. Restart server (python app.py) di terminal."
+            : `Gagal memuat data distribusi EDA (HTTP ${res.status}).`
+        );
+      }
+      state.eda = await res.json();
+      renderEdaCharts();
+    } catch (err) {
+      state.eda = null;
+      const msg = err.message || "Gagal memuat analitik dataset.";
+      renderChartEmptyState(document.getElementById("edaDistChart"), "Distribusi Fitur Belum Termuat", msg, loadEdaAnalytics);
+      renderChartEmptyState(document.getElementById("edaCorrChart"), "Korelasi Fitur Belum Termuat", msg, loadEdaAnalytics);
+    }
+  }
+
+  function initEdaInteractive() {
+    const select = document.getElementById("edaFeatureSelect");
+    if (!select) return;
+
+    select.innerHTML = state.metadata.features
+      .map((f) => `<option value="${f.name}">${f.label} (${f.unit})</option>`)
+      .join("");
+    state.selectedEdaFeature = state.metadata.features[0]?.name || "aluminium";
+    select.value = state.selectedEdaFeature;
+
+    select.addEventListener("change", () => {
+      state.selectedEdaFeature = select.value;
+      renderEdaDistributionChart();
+    });
+
+    document.querySelectorAll("#edaCorrLimitGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#edaCorrLimitGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.corrLimit = Number(btn.dataset.corrLimit) || 10;
+        renderEdaCorrelationChart();
+      });
+    });
+
+    renderEdaCharts();
+  }
+
+  function renderEdaCharts() {
+    if (!state.eda) {
+      const msg = "Restart server (python app.py) di terminal jika baru memperbarui kode, lalu klik Coba Muat Ulang.";
+      renderChartEmptyState(document.getElementById("edaDistChart"), "Distribusi Fitur Belum Termuat", msg, loadEdaAnalytics);
+      renderChartEmptyState(document.getElementById("edaCorrChart"), "Korelasi Fitur Belum Termuat", msg, loadEdaAnalytics);
+      return;
+    }
+    renderEdaDistributionChart();
+    renderEdaCorrelationChart();
+  }
+
+  function renderEdaDistributionChart() {
+    const eda = state.eda;
+    const host = document.getElementById("edaDistChart");
+    if (!eda || !host || !window.HydroCharts) return;
+
+    const info = eda.feature_distributions[state.selectedEdaFeature];
+    if (!info) return;
+
+    document.getElementById("edaDistSubtitle").textContent =
+      `${info.label} (${info.unit}) · Sumber: ${info.reference_source}`;
+    document.getElementById("edaFeatureStats").innerHTML = `
+      <div class="eda-stat-box"><span>Mean Aman (1)</span><strong class="mono text-safe">${info.safe_mean} ${info.unit}</strong></div>
+      <div class="eda-stat-box"><span>Mean Tidak Aman (0)</span><strong class="mono text-unsafe">${info.unsafe_mean} ${info.unit}</strong></div>
+      <div class="eda-stat-box"><span>Median Aman (1)</span><strong class="mono">${info.safe_median} ${info.unit}</strong></div>
+      <div class="eda-stat-box"><span>Baku Mutu Ref</span><strong class="mono">${info.guideline} ${info.unit}</strong></div>
+    `;
+
+    window.HydroCharts.renderDualDistributionChart(host, {
+      bins: info.bins,
+      guideline: info.guideline,
+      unit: info.unit,
+      label: info.label,
+      height: 255,
+    });
+  }
+
+  function renderEdaCorrelationChart() {
+    const eda = state.eda;
+    const host = document.getElementById("edaCorrChart");
+    if (!eda || !host || !window.HydroCharts) return;
+
+    const items = eda.correlations.slice(0, state.corrLimit).map((c) => ({
+      label: c.label,
+      value: c.r,
+    }));
+
+    window.HydroCharts.renderDivergingBarChart(host, {
+      items,
+      minScale: 0.25,
+      tickFormat: (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`,
+      valueFormat: (v) => `${v >= 0 ? "+" : ""}${v.toFixed(3)}`,
+      tooltipLabel: "Korelasi Pearson (r)",
+      tooltipValueFormat: (v) => `${v >= 0 ? "+" : ""}${v.toFixed(4)}`,
+    });
   }
 
   function renderFeatureRefTable() {
@@ -1106,9 +1674,23 @@
     initSidebarAndNav();
 
     try {
-      const res = await fetch("/api/metadata");
-      if (!res.ok) throw new Error("Gagal memuat metadata model dari server.");
-      state.metadata = await res.json();
+      const [metaRes, edaRes, threshRes] = await Promise.allSettled([
+        fetch("/api/metadata"),
+        fetch("/api/eda-analytics"),
+        fetch("/api/threshold-analysis"),
+      ]);
+
+      if (metaRes.status !== "fulfilled" || !metaRes.value.ok) {
+        throw new Error("Gagal memuat metadata model dari server.");
+      }
+      state.metadata = await metaRes.value.json();
+
+      if (edaRes.status === "fulfilled" && edaRes.value.ok) {
+        state.eda = await edaRes.value.json();
+      }
+      if (threshRes.status === "fulfilled" && threshRes.value.ok) {
+        state.thresholdAnalysis = await threshRes.value.json();
+      }
 
       const engineName = state.metadata.runtime.engine === "keras" ? "Keras (.keras)" : "Portable NumPy";
       document.getElementById("sidebarBestModelName").textContent = state.metadata.best_model.name;
@@ -1119,6 +1701,7 @@
       renderOverviewCharts();
       initPredictView();
       renderExperimentsStatic();
+      initThresholdAnalysis();
       renderDatasetView();
       renderMethodologyView();
     } catch (err) {

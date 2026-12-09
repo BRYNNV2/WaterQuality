@@ -230,8 +230,8 @@
         <section class="view-section" id="view-predict">
           <div class="predict-mode-bar">
             <div class="segmented segmented-lg" role="tablist" aria-label="Mode Prediksi">
-              <button class="seg-btn active" type="button" data-predict-mode="single">Uji Sampel Tunggal</button>
-              <button class="seg-btn" type="button" data-predict-mode="batch">Uji Batch CSV</button>
+              <button class="seg-btn active" type="button" data-predict-mode="batch">Uji Batch CSV</button>
+              <button class="seg-btn" type="button" data-predict-mode="single">Uji Sampel Tunggal</button>
             </div>
             <div class="threshold-control">
               <label for="thresholdSlider">Ambang Keputusan (<span class="mono" id="thresholdValue">0.50</span>)</label>
@@ -240,7 +240,7 @@
           </div>
 
           <!-- Submode: Single Sample -->
-          <div class="predict-panel active" id="predictSinglePanel">
+          <div class="predict-panel" id="predictSinglePanel">
             <div class="preset-toolbar card">
               <div class="preset-group">
                 <span class="toolbar-label">Isi Cepat:</span>
@@ -303,8 +303,12 @@
                       <span class="prob-val mono" id="probUnsafeVal">—</span>
                     </div>
                     <div class="prob-item">
-                      <span class="prob-label">Melewati Baku Mutu</span>
-                      <span class="prob-val mono" id="exceedCountVal">—</span>
+                      <span class="prob-label">Logit Output (z)</span>
+                      <span class="prob-val mono" id="logitVal">—</span>
+                    </div>
+                    <div class="prob-item">
+                      <span class="prob-label">Margin Threshold</span>
+                      <span class="prob-val mono" id="marginVal">—</span>
                     </div>
                   </div>
                 </article>
@@ -312,32 +316,71 @@
                 <article class="card">
                   <div class="card-header">
                     <div>
-                      <h2 class="card-title">Faktor Pengaruh Lokal BPNN</h2>
-                      <p class="card-subtitle">Perubahan probabilitas dibanding nilai median dataset (Top 8)</p>
+                      <h2 class="card-title">Kurva Sigmoid &amp; Batas Keputusan BPNN</h2>
+                      <p class="card-subtitle">Posisi sampel uji pada fungsi aktivasi σ(z) output layer</p>
                     </div>
                   </div>
-                  <div class="chart-box chart-impacts">
-                    <div class="svg-chart-host" id="impactBarChart"></div>
+                  <div class="chart-box chart-curve">
+                    <div class="svg-chart-host" id="sigmoidDecisionChart"></div>
                   </div>
                 </article>
 
                 <article class="card">
                   <div class="card-header">
                     <div>
-                      <h2 class="card-title">Pemeriksaan Baku Mutu Referensi</h2>
-                      <p class="card-subtitle">Parameter di atas batas WHO / US EPA / Permenkes RI No. 2/2023</p>
+                      <h2 class="card-title">Kurva Posisi Sampel pada Distribusi Klasifikasi</h2>
+                      <p class="card-subtitle" id="scoreDistSubtitle">Posisi skor sampel di antara populasi Aman vs Tidak Aman (Test Set)</p>
                     </div>
                   </div>
-                  <div class="exceedance-list" id="exceedanceList">
-                    <p class="empty-note">Jalankan prediksi untuk melihat evaluasi baku mutu.</p>
+                  <div class="chart-box chart-curve">
+                    <div class="svg-chart-host" id="sampleScoreDistChart"></div>
                   </div>
                 </article>
               </div>
             </div>
+
+            <div class="grid-equal">
+              <article class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Faktor Pengaruh Lokal BPNN</h2>
+                    <p class="card-subtitle">Perubahan probabilitas dibanding nilai median dataset (Top 8)</p>
+                  </div>
+                </div>
+                <div class="chart-box chart-impacts">
+                  <div class="svg-chart-host" id="impactBarChart"></div>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Profil Sampel vs Rata-rata Air Aman &amp; Baku Mutu</h2>
+                    <p class="card-subtitle">Perbandingan nilai terukur terhadap rata-rata air aman dan batas referensi</p>
+                  </div>
+                </div>
+                <div class="chart-box chart-impacts">
+                  <div class="svg-chart-host" id="sampleProfileChart"></div>
+                </div>
+              </article>
+            </div>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Pemeriksaan Baku Mutu Referensi</h2>
+                  <p class="card-subtitle">Parameter di atas batas WHO / US EPA / Permenkes RI No. 2/2023</p>
+                </div>
+                <span class="kpi-tag mono" id="exceedCountVal">—</span>
+              </div>
+              <div class="exceedance-list exceedance-grid" id="exceedanceList">
+                <p class="empty-note">Jalankan prediksi untuk melihat evaluasi baku mutu.</p>
+              </div>
+            </article>
           </div>
 
           <!-- Submode: Batch CSV -->
-          <div class="predict-panel" id="predictBatchPanel">
+          <div class="predict-panel active" id="predictBatchPanel">
             <article class="card">
               <div class="card-header">
                 <div>
@@ -412,6 +455,60 @@
                   </div>
                   <div class="chart-box chart-tall">
                     <div class="svg-chart-host" id="batchHistChart"></div>
+                  </div>
+                </article>
+              </div>
+
+              <div class="grid-equal">
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Kurva Sigmoid &amp; Sebaran Sampel CSV</h2>
+                      <p class="card-subtitle" id="batchSigmoidSubtitle">Posisi baris CSV pada kurva aktivasi σ(z) dan batas threshold</p>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-tall">
+                    <div class="svg-chart-host" id="batchSigmoidChart"></div>
+                  </div>
+                </article>
+
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Kurva Klasifikasi Batch</h2>
+                      <p class="card-subtitle" id="batchClassCurveSubtitle">Kurva ROC (bila ada label is_safe) atau sensitivitas threshold 0.10–0.90</p>
+                    </div>
+                    <div class="segmented" id="batchCurveModeGroup">
+                      <button class="seg-btn active" type="button" data-batch-curve="roc">Kurva ROC</button>
+                      <button class="seg-btn" type="button" data-batch-curve="sensitivity">Sensitivitas Threshold</button>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-tall">
+                    <div class="svg-chart-host" id="batchClassCurveChart"></div>
+                  </div>
+                </article>
+              </div>
+
+              <div class="grid-equal">
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Evaluasi Klasifikasi Batch</h2>
+                      <p class="card-subtitle" id="batchEvalSubtitle">Confusion Matrix atau distribusi keyakinan prediksi BPNN</p>
+                    </div>
+                  </div>
+                  <div class="batch-eval-wrap" id="batchEvalMatrixBox"></div>
+                </article>
+
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Top Pelanggaran Baku Mutu pada CSV</h2>
+                      <p class="card-subtitle">Persentase sampel CSV yang melampaui ambang WHO / US EPA / Permenkes</p>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-impacts">
+                    <div class="svg-chart-host" id="batchExceedChart"></div>
                   </div>
                 </article>
               </div>
@@ -513,6 +610,29 @@
               <div class="cm-details-wrap" id="cmDetailsDisplay"></div>
             </div>
           </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Kurva Analisis Threshold (Precision, Recall &amp; F1-Score)</h2>
+                <p class="card-subtitle">Trade-off sensitivitas &amp; presisi Model Terbaik pada Test Set (1.198 sampel) untuk rentang threshold 0.10–0.90</p>
+              </div>
+              <div class="toolbar-inline">
+                <span class="status-badge safe" id="optimalThresholdBadge">Optimal: —</span>
+                <button class="btn btn-outline btn-sm" type="button" id="applyOptimalThresholdBtn">Terapkan ke Prediksi</button>
+              </div>
+            </div>
+            <div class="chart-box chart-tall">
+              <div class="svg-chart-host" id="thresholdCurveChart"></div>
+            </div>
+            <div class="threshold-sim-bar">
+              <div class="threshold-sim-slider">
+                <label for="expThresholdSlider">Simulasi Threshold (<span class="mono" id="expThresholdVal">0.50</span>)</label>
+                <input type="range" id="expThresholdSlider" min="0.10" max="0.90" step="0.05" value="0.50">
+              </div>
+              <div class="threshold-sim-kpis" id="expThresholdKpis"></div>
+            </div>
+          </article>
         </section>
 
         <!-- VIEW 4: DATASET & REFERENCES -->
@@ -526,6 +646,38 @@
             </div>
             <div class="pipeline-steps" id="preprocessingPipelineSteps"></div>
           </article>
+
+          <div class="grid-asymmetric">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Distribusi Fitur: Aman vs Tidak Aman</h2>
+                  <p class="card-subtitle" id="edaDistSubtitle">Perbandingan sebaran kelas (%) dan garis baku mutu referensi</p>
+                </div>
+                <select class="select-input" id="edaFeatureSelect" aria-label="Pilih Parameter Distribusi"></select>
+              </div>
+              <div class="eda-mini-stats" id="edaFeatureStats"></div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="edaDistChart"></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Ranking Korelasi Fitur terhadap is_safe</h2>
+                  <p class="card-subtitle">Korelasi Pearson pada 7.986 sampel bersih</p>
+                </div>
+                <div class="segmented" id="edaCorrLimitGroup">
+                  <button class="seg-btn active" type="button" data-corr-limit="10">Top 10</button>
+                  <button class="seg-btn" type="button" data-corr-limit="20">Semua 20</button>
+                </div>
+              </div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="edaCorrChart"></div>
+              </div>
+            </article>
+          </div>
 
           <article class="card">
             <div class="card-header">
