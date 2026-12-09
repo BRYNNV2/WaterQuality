@@ -1,0 +1,92 @@
+"""FastAPI server untuk Website Dashboard Klasifikasi Kualitas Air BPNN."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+import uvicorn
+
+from inference import WaterQualityBPNNService
+
+BASE_DIR = Path(__file__).resolve().parent
+DASHBOARD_DIR = BASE_DIR / "dashboard"
+STATIC_DIR = DASHBOARD_DIR / "static"
+FIGURES_DIR = BASE_DIR / "figures"
+
+service = WaterQualityBPNNService()
+
+app = FastAPI(
+    title="HydroBPNN — Water Quality Classification Dashboard",
+    description="Dashboard interaktif klasifikasi kualitas air menggunakan Backpropagation Neural Network (BPNN).",
+    version="1.0.0",
+)
+
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+if FIGURES_DIR.exists():
+    app.mount("/figures", StaticFiles(directory=str(FIGURES_DIR)), name="figures")
+
+
+class PredictRequest(BaseModel):
+    features: dict[str, float] = Field(..., description="Nilai 20 parameter kualitas air.")
+    threshold: float = Field(0.5, ge=0.05, le=0.95, description="Ambang keputusan probabilitas Aman.")
+
+
+@app.get("/", include_in_schema=False)
+def serve_dashboard() -> FileResponse:
+    index_path = DASHBOARD_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(status_code=404, detail="Halaman dashboard/index.html tidak ditemukan.")
+    return FileResponse(str(index_path))
+
+
+@app.get("/api/health")
+def health_check() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "engine": service.engine,
+        "fallback_reason": service.fallback_reason,
+        "best_model": service.metadata["best_model"]["name"],
+        "architecture": service.metadata["best_model"]["architecture"],
+    }
+
+
+@app.get("/api/metadata")
+def get_metadata() -> dict[str, Any]:
+    payload = dict(service.metadata)
+    payload["runtime"] = {
+        "engine": service.engine,
+        "fallback_reason": service.fallback_reason,
+        "layers": service.get_architecture_layers(),
+    }
+    payload["figures"] = service.get_figures_catalog()
+    return payload
+
+
+@app.post("/api/predict")
+def predict_single(req: PredictRequest) -> dict[str, Any]:
+    try:
+        return service.predict_single(req.features, threshold=req.threshold)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/predict-batch")
+async def predict_batch(
+    file: UploadFile = File(...),
+    threshold: float = Form(0.5),
+) -> dict[str, Any]:
+    try:
+        raw_bytes = await file.read()
+        return service.predict_batch_csv(raw_bytes, threshold=threshold)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+if __name__ == "__main__":
+    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=False)
