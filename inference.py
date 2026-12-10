@@ -13,6 +13,29 @@ import pandas as pd
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score, roc_curve
 from sklearn.model_selection import train_test_split
 
+TREATMENT_METHODS: dict[str, str] = {
+    "aluminium": "Optimasi dosis koagulan (alum) & kontrol pH flokulasi-sedimentasi",
+    "ammonia": "Aerasi stripping, nitrifikasi biologis, atau breakpoint chlorination",
+    "arsenic": "Adsorpsi media alumina aktif / besi oksida & Reverse Osmosis (RO)",
+    "barium": "Pertukaran ion (ion exchange) kation atau Reverse Osmosis (RO)",
+    "cadmium": "Presipitasi kimia (lime softening) & filtrasi Reverse Osmosis",
+    "chloramine": "Penyesuaian dosis disinfeksi sekunder atau filtrasi karbon aktif granular (GAC)",
+    "chromium": "Reduksi Cr(VI) ke Cr(III), koagulasi besi, & pertukaran ion",
+    "copper": "Penyesuaian pH/alkalinitas anti-korosi pipa & filtrasi karbon/RO",
+    "flouride": "Adsorpsi alumina aktif, bone char, atau Reverse Osmosis",
+    "bacteria": "Disinfeksi UV dosis tinggi, klorinasi terkontrol, atau ultrafiltrasi",
+    "viruses": "Ultrafiltrasi membran (UF) & disinfeksi UV / ozonasi",
+    "lead": "Kontrol korosi ortofosfat, filtrasi karbon blok bersertifikat, atau RO",
+    "nitrates": "Pertukaran ion selektif nitrat, denitrifikasi biologis, atau RO",
+    "nitrites": "Oksidasi menjadi nitrat lalu pertukaran ion / Reverse Osmosis",
+    "mercury": "Adsorpsi karbon aktif granular (GAC) & filtrasi membran RO",
+    "perchlorate": "Resin pertukaran ion selektif perklorat atau bioreaktor anaerobik",
+    "radium": "Pelunakan kation pertukaran ion, presipitasi kapur, atau RO",
+    "selenium": "Koagulasi ferri klorida, adsorpsi besi oksida, atau Reverse Osmosis",
+    "silver": "Filtrasi karbon aktif & penyesuaian media filter antibakteri",
+    "uranium": "Resin pertukaran ion anionik & Reverse Osmosis",
+}
+
 
 def _apply_activation(x: np.ndarray, act_name: str) -> np.ndarray:
     """Menerapkan fungsi aktivasi secara numerik menggunakan NumPy."""
@@ -733,3 +756,269 @@ class WaterQualityBPNNService:
             "bins": bins,
         }
         return self._score_dist_cache
+
+    def recommend_treatment(
+        self,
+        features: dict[str, Any],
+        threshold: float = 0.5,
+        max_changes: int = 5,
+    ) -> dict[str, Any]:
+        """Mencari rekomendasi perubahan parameter minimal agar sampel air menjadi Aman menurut BPNN."""
+        if not (0.05 <= threshold <= 0.95):
+            raise ValueError("Threshold harus berada pada rentang 0.05 hingga 0.95.")
+        if not (1 <= max_changes <= 8):
+            raise ValueError("Maksimal perubahan harus berada pada rentang 1 hingga 8.")
+
+        x_init = self._validate_single_features(features)
+        initial_prob = float(self.predict_proba_matrix(x_init)[0])
+        initial_dict = {name: round(float(x_init[0, i]), 6) for i, name in enumerate(self.feature_names)}
+
+        if initial_prob >= threshold:
+            return {
+                "engine": self.engine,
+                "threshold": round(float(threshold), 3),
+                "initial_prob": round(initial_prob, 6),
+                "final_prob": round(initial_prob, 6),
+                "prob_gain": 0.0,
+                "already_safe": True,
+                "reached_safe": True,
+                "steps": [],
+                "trajectory": [
+                    {
+                        "step": 0,
+                        "label": "Kondisi Awal",
+                        "prob_safe": round(initial_prob, 6),
+                        "action": "Sudah memenuhi ambang kelayakan",
+                    }
+                ],
+                "initial_features": initial_dict,
+                "recommended_features": initial_dict,
+            }
+
+        safe_means = self._get_safe_means_map()
+        goal_prob = min(0.88, max(float(threshold) + 0.15, 0.70))
+
+        cur_vec = x_init[0].copy()
+        cur_prob = initial_prob
+        used_indices: set[int] = set()
+        steps: list[dict[str, Any]] = []
+        trajectory: list[dict[str, Any]] = [
+            {
+                "step": 0,
+                "label": "Awal",
+                "prob_safe": round(initial_prob, 6),
+                "action": "Kondisi awal sampel",
+            }
+        ]
+
+        for step_num in range(1, max_changes + 1):
+            candidates: list[tuple[int, float, np.ndarray]] = []
+            for idx_f, name in enumerate(self.feature_names):
+                if idx_f in used_indices:
+                    continue
+                meta = self.feature_meta_map[name]
+                cur_val = float(cur_vec[idx_f])
+                guideline = float(meta["guideline"])
+                s_mean = float(safe_means.get(name, self.medians[idx_f]))
+                s_med = float(self.medians[idx_f])
+                f_max = float(meta["max"])
+
+                raw_vals = [
+                    0.0,
+                    round(guideline * 0.5, 5),
+                    round(guideline, 5),
+                    round(s_med, 5),
+                    round(s_mean, 5),
+                    round(0.5 * (cur_val + s_mean), 5),
+                ]
+                seen_vals: set[float] = set()
+                for cand_val in raw_vals:
+                    cand_clamped = max(0.0, min(f_max, float(cand_val)))
+                    if abs(cand_clamped - cur_val) < 1e-6:
+                        continue
+                    key_v = round(cand_clamped, 5)
+                    if key_v in seen_vals:
+                        continue
+                    seen_vals.add(key_v)
+                    vec_copy = cur_vec.copy()
+                    vec_copy[idx_f] = cand_clamped
+                    candidates.append((idx_f, cand_clamped, vec_copy))
+
+            if not candidates:
+                break
+
+            cand_matrix = np.vstack([c[2] for c in candidates])
+            cand_probs = self.predict_proba_matrix(cand_matrix)
+            best_i = int(np.argmax(cand_probs))
+            best_prob = float(cand_probs[best_i])
+            gain = best_prob - cur_prob
+            if gain < 0.005:
+                break
+
+            feat_idx, new_val, next_vec = candidates[best_i]
+            feat_name = self.feature_names[feat_idx]
+            meta = self.feature_meta_map[feat_name]
+            old_val = float(cur_vec[feat_idx])
+            action_type = "Turunkan" if new_val < old_val else "Sesuaikan / Naikkan"
+
+            steps.append(
+                {
+                    "step": step_num,
+                    "name": feat_name,
+                    "label": meta["label"],
+                    "unit": meta["unit"],
+                    "guideline": float(meta["guideline"]),
+                    "from_value": round(old_val, 5),
+                    "to_value": round(new_val, 5),
+                    "prob_before": round(cur_prob, 6),
+                    "prob_after": round(best_prob, 6),
+                    "delta_prob": round(gain, 6),
+                    "action_type": action_type,
+                    "treatment_method": TREATMENT_METHODS.get(feat_name, "Pengolahan air spesifik parameter"),
+                }
+            )
+            trajectory.append(
+                {
+                    "step": step_num,
+                    "label": f"+ {meta['label']}",
+                    "prob_safe": round(best_prob, 6),
+                    "action": f"{action_type} {meta['label']}: {round(old_val, 4)} -> {round(new_val, 4)} {meta['unit']}",
+                }
+            )
+
+            cur_vec = next_vec
+            cur_prob = best_prob
+            used_indices.add(feat_idx)
+
+            if cur_prob >= goal_prob:
+                break
+
+        rec_dict = {name: round(float(cur_vec[i]), 6) for i, name in enumerate(self.feature_names)}
+        return {
+            "engine": self.engine,
+            "threshold": round(float(threshold), 3),
+            "initial_prob": round(initial_prob, 6),
+            "final_prob": round(cur_prob, 6),
+            "prob_gain": round(cur_prob - initial_prob, 6),
+            "already_safe": False,
+            "reached_safe": cur_prob >= threshold,
+            "steps": steps,
+            "trajectory": trajectory,
+            "initial_features": initial_dict,
+            "recommended_features": rec_dict,
+        }
+
+    def get_telemetry_stream(
+        self,
+        count: int = 40,
+        scenario: str = "mixed",
+        threshold: float = 0.5,
+    ) -> dict[str, Any]:
+        """Menghasilkan aliran pembacaan sensor nyata dari dataset untuk simulasi monitoring real-time."""
+        if not (0.05 <= threshold <= 0.95):
+            raise ValueError("Threshold harus berada pada rentang 0.05 hingga 0.95.")
+
+        count = max(10, min(80, int(count)))
+        df = self._load_clean_dataset()
+        safe_df = df[df["is_safe"] == 1]
+        unsafe_df = df[df["is_safe"] == 0]
+
+        if scenario == "normal":
+            sampled = safe_df.sample(n=min(count, len(safe_df)), replace=len(safe_df) < count)
+        elif scenario == "critical":
+            sampled = unsafe_df.sample(n=min(count, len(unsafe_df)), replace=len(unsafe_df) < count)
+        elif scenario == "random":
+            sampled = df.sample(n=min(count, len(df)))
+        else:
+            # Skenario mixed: mayoritas aman dengan lonjakan insiden kontaminasi berkala
+            spike_count = max(4, count // 4)
+            normal_count = count - spike_count
+            s_part = safe_df.sample(n=normal_count, replace=len(safe_df) < normal_count).reset_index()
+            u_part = unsafe_df.sample(n=spike_count, replace=len(unsafe_df) < spike_count).reset_index()
+
+            rows_order = []
+            spike_slots = {max(2, count // 5), max(4, count // 2), max(6, (count * 4) // 5)}
+            s_idx, u_idx = 0, 0
+            i = 0
+            while len(rows_order) < count:
+                if i in spike_slots and u_idx < len(u_part):
+                    burst = min(2, len(u_part) - u_idx, count - len(rows_order))
+                    for _ in range(burst):
+                        rows_order.append(u_part.iloc[u_idx])
+                        u_idx += 1
+                elif s_idx < len(s_part):
+                    rows_order.append(s_part.iloc[s_idx])
+                    s_idx += 1
+                elif u_idx < len(u_part):
+                    rows_order.append(u_part.iloc[u_idx])
+                    u_idx += 1
+                i += 1
+            sampled = pd.DataFrame(rows_order).set_index("index")
+
+        x_mat = sampled[self.feature_names].values.astype(np.float64)
+        probs = self.predict_proba_matrix(x_mat)
+        preds = (probs >= threshold).astype(int)
+
+        key_sensor_names = ["aluminium", "cadmium", "arsenic", "chloramine", "viruses", "nitrates"]
+        readings: list[dict[str, Any]] = []
+
+        for idx_r, (orig_idx, row) in enumerate(sampled.iterrows(), start=1):
+            prob = float(probs[idx_r - 1])
+            pred = int(preds[idx_r - 1])
+
+            exceed_list = []
+            for f_name in self.feature_names:
+                meta = self.feature_meta_map[f_name]
+                val = float(row[f_name])
+                guide = float(meta["guideline"])
+                if (val > 0.0) if guide == 0.0 else (val > guide):
+                    ratio = None if guide == 0.0 else round(val / guide, 2)
+                    exceed_list.append(
+                        {
+                            "name": f_name,
+                            "label": meta["label"],
+                            "unit": meta["unit"],
+                            "value": round(val, 4),
+                            "guideline": guide,
+                            "ratio": ratio,
+                        }
+                    )
+            exceed_list.sort(key=lambda item: (item["ratio"] is None, item["ratio"] or 0.0), reverse=True)
+
+            key_sensors = []
+            for s_name in key_sensor_names:
+                meta = self.feature_meta_map[s_name]
+                val = float(row[s_name])
+                guide = float(meta["guideline"])
+                key_sensors.append(
+                    {
+                        "name": s_name,
+                        "label": meta["label"],
+                        "unit": meta["unit"],
+                        "value": round(val, 4),
+                        "guideline": guide,
+                        "exceeded": (val > 0.0) if guide == 0.0 else (val > guide),
+                    }
+                )
+
+            readings.append(
+                {
+                    "seq": idx_r,
+                    "dataset_row": int(orig_idx) + 1,
+                    "prob_safe": round(prob, 4),
+                    "prediction": pred,
+                    "label": "Aman" if pred == 1 else "Tidak Aman",
+                    "exceed_count": len(exceed_list),
+                    "top_exceedances": exceed_list[:3],
+                    "key_sensors": key_sensors,
+                    "features": {f_name: round(float(row[f_name]), 6) for f_name in self.feature_names},
+                }
+            )
+
+        return {
+            "engine": self.engine,
+            "scenario": scenario,
+            "threshold": round(float(threshold), 3),
+            "count": len(readings),
+            "readings": readings,
+        }

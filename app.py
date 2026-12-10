@@ -23,7 +23,7 @@ service = WaterQualityBPNNService()
 app = FastAPI(
     title="HydroBPNN — Water Quality Classification Dashboard",
     description="Dashboard interaktif klasifikasi kualitas air menggunakan Backpropagation Neural Network (BPNN).",
-    version="1.2.0",
+    version="1.3.0",
 )
 
 if STATIC_DIR.exists():
@@ -35,6 +35,12 @@ if FIGURES_DIR.exists():
 class PredictRequest(BaseModel):
     features: dict[str, float] = Field(..., description="Nilai 20 parameter kualitas air.")
     threshold: float = Field(0.5, ge=0.05, le=0.95, description="Ambang keputusan probabilitas Aman.")
+
+
+class TreatmentRequest(BaseModel):
+    features: dict[str, float] = Field(..., description="Nilai 20 parameter kualitas air.")
+    threshold: float = Field(0.5, ge=0.05, le=0.95, description="Ambang keputusan probabilitas Aman.")
+    max_changes: int = Field(5, ge=1, le=8, description="Maksimal jumlah parameter yang diubah.")
 
 
 @app.get("/", include_in_schema=False)
@@ -104,6 +110,28 @@ async def predict_batch(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.post("/api/recommend-treatment")
+def recommend_treatment(req: TreatmentRequest) -> dict[str, Any]:
+    try:
+        return service.recommend_treatment(req.features, threshold=req.threshold, max_changes=req.max_changes)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/telemetry-stream")
+def get_telemetry_stream(
+    count: int = 40,
+    scenario: str = "mixed",
+    threshold: float = 0.5,
+) -> dict[str, Any]:
+    try:
+        return service.get_telemetry_stream(count=count, scenario=scenario, threshold=threshold)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 if __name__ == "__main__":
-    print(f"HydroBPNN v1.2.0 siap di http://127.0.0.1:8000 (engine={service.engine})")
+    print(f"HydroBPNN v1.3.0 siap di http://127.0.0.1:8000 (engine={service.engine})")
     uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=False)

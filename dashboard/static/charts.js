@@ -1597,6 +1597,199 @@
     svgHolder.appendChild(svg);
   }
 
+  // =========================================================================
+  // 12. TREATMENT TRAJECTORY CHART (Kenaikan Probabilitas per Tahap Perbaikan)
+  // =========================================================================
+  function renderTrajectoryStepChart(container, config) {
+    if (!container) return;
+    const trajectory = config.trajectory || [];
+    const threshold = Number(config.threshold ?? 0.5);
+
+    const legendItems = [
+      { label: "Probabilitas Aman BPNN", color: "#0F6B73", locked: true },
+      { label: `Threshold ${(threshold * 100).toFixed(0)}%`, color: "#B4690E", dashed: true, locked: true },
+    ];
+    const { wrap, svgHolder, tooltip } = createShell(container, legendItems);
+
+    const W = Math.max(440, container.clientWidth || 520);
+    const H = config.height || 265;
+    const pad = { top: 20, right: 24, bottom: 40, left: 48 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
+
+    const yScale = (p) => pad.top + plotH - p * plotH;
+    const yThresh = yScale(threshold);
+    svg.appendChild(svgEl("rect", { x: pad.left, y: pad.top, width: plotW, height: Math.max(0, yThresh - pad.top), fill: "rgba(19, 122, 85, 0.06)" }));
+    svg.appendChild(svgEl("rect", { x: pad.left, y: yThresh, width: plotW, height: Math.max(0, pad.top + plotH - yThresh), fill: "rgba(185, 56, 44, 0.05)" }));
+
+    [0, 0.25, 0.5, 0.75, 1].forEach((p) => {
+      const y = yScale(p);
+      svg.appendChild(svgEl("line", { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: "#E4E8E5", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x: pad.left - 8, y: y + 4, "text-anchor": "end", class: "hydro-axis-text" }, `${Math.round(p * 100)}%`));
+    });
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: pad.top + plotH, x2: W - pad.right, y2: pad.top + plotH, stroke: "#CDD5D0", "stroke-width": 1.2 }));
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: yThresh, x2: W - pad.right, y2: yThresh, stroke: "#B4690E", "stroke-width": 1.5, "stroke-dasharray": "5 4" }));
+
+    const n = trajectory.length;
+    const xScale = (idx) => (n <= 1 ? pad.left + plotW / 2 : pad.left + (idx / (n - 1)) * plotW);
+    const pts = trajectory.map((t, idx) => ({
+      x: xScale(idx),
+      y: yScale(Number(t.prob_safe || 0)),
+      raw: t,
+    }));
+
+    if (pts.length > 1) {
+      const dLine = buildSmoothPath(pts);
+      svg.appendChild(
+        svgEl("path", {
+          d: `${dLine} L ${pts[pts.length - 1].x.toFixed(2)} ${(pad.top + plotH).toFixed(2)} L ${pts[0].x.toFixed(2)} ${(pad.top + plotH).toFixed(2)} Z`,
+          fill: "rgba(15, 107, 115, 0.10)",
+          class: "hydro-area-fade",
+        })
+      );
+      const pathEl = svgEl("path", { d: dLine, fill: "none", stroke: "#0F6B73", "stroke-width": 2.4, "stroke-linecap": "round" });
+      animateStrokeDraw(pathEl, 850, 0);
+      svg.appendChild(pathEl);
+    }
+
+    pts.forEach((pt, idx) => {
+      const prob = Number(pt.raw.prob_safe || 0);
+      const color = prob >= threshold ? "#137A55" : "#B9382C";
+      svg.appendChild(svgEl("circle", { cx: pt.x, cy: pt.y, r: 9, fill: color, opacity: 0.15 }));
+      const dot = svgEl("circle", { cx: pt.x, cy: pt.y, r: 5, fill: color, stroke: "#FFFFFF", "stroke-width": 2, style: "cursor:pointer" });
+
+      svg.appendChild(
+        svgEl("text", { x: pt.x, y: pt.y - 10, "text-anchor": "middle", class: "hydro-axis-text", style: `fill:${color}; font-weight:700` }, `${(prob * 100).toFixed(1)}%`)
+      );
+      svg.appendChild(svgEl("text", { x: pt.x, y: pad.top + plotH + 17, "text-anchor": "middle", class: "hydro-axis-text" }, pt.raw.label));
+
+      dot.addEventListener("mousemove", (ev) => {
+        positionTooltip(
+          wrap,
+          tooltip,
+          ev.clientX,
+          ev.clientY,
+          `<div class="tip-title">${escapeHtml(pt.raw.label)}</div>
+           <div class="tip-row"><span class="tip-dot" style="background:${color}"></span><span>P(Aman)</span><strong>${(prob * 100).toFixed(2)}%</strong></div>
+           <div class="tip-row"><span>${escapeHtml(pt.raw.action || "")}</span></div>`
+        );
+      });
+      dot.addEventListener("mouseleave", () => hideTooltip(tooltip));
+      svg.appendChild(dot);
+    });
+
+    svg.appendChild(svgEl("text", { x: pad.left + plotW / 2, y: H - 5, "text-anchor": "middle", class: "hydro-axis-title" }, "Tahapan Optimasi Parameter Treatment"));
+    svgHolder.appendChild(svg);
+  }
+
+  // =========================================================================
+  // 13. LIVE TELEMETRY TIME-SERIES CHART (Aliran Probabilitas Real-Time)
+  // =========================================================================
+  function renderTelemetryLineChart(container, config) {
+    if (!container) return;
+    const readings = config.readings || [];
+    const threshold = Number(config.threshold ?? 0.5);
+    const animateLine = Boolean(config.animate);
+
+    const legendItems = [
+      { label: "Probabilitas Kelayakan Air", color: "#0F6B73", locked: true },
+      { label: `Batas Peringatan Dini (${(threshold * 100).toFixed(0)}%)`, color: "#B4690E", dashed: true, locked: true },
+      { label: "Aman (1)", color: "#137A55", locked: true },
+      { label: "Insiden Kontaminasi (0)", color: "#B9382C", locked: true },
+    ];
+    const { wrap, svgHolder, tooltip } = createShell(container, legendItems);
+
+    const W = Math.max(580, container.clientWidth || 720);
+    const H = config.height || 265;
+    const pad = { top: 18, right: 20, bottom: 38, left: 48 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "hydro-svg-chart" });
+    const yScale = (p) => pad.top + plotH - p * plotH;
+    const yThresh = yScale(threshold);
+
+    svg.appendChild(svgEl("rect", { x: pad.left, y: pad.top, width: plotW, height: Math.max(0, yThresh - pad.top), fill: "rgba(19, 122, 85, 0.06)" }));
+    svg.appendChild(svgEl("rect", { x: pad.left, y: yThresh, width: plotW, height: Math.max(0, pad.top + plotH - yThresh), fill: "rgba(185, 56, 44, 0.05)" }));
+
+    [0, 0.25, 0.5, 0.75, 1].forEach((p) => {
+      const y = yScale(p);
+      svg.appendChild(svgEl("line", { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: "#E4E8E5", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x: pad.left - 8, y: y + 4, "text-anchor": "end", class: "hydro-axis-text" }, `${Math.round(p * 100)}%`));
+    });
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: pad.top + plotH, x2: W - pad.right, y2: pad.top + plotH, stroke: "#CDD5D0", "stroke-width": 1.2 }));
+    svg.appendChild(svgEl("line", { x1: pad.left, y1: yThresh, x2: W - pad.right, y2: yThresh, stroke: "#B4690E", "stroke-width": 1.5, "stroke-dasharray": "5 4" }));
+
+    if (readings.length > 0) {
+      const maxSlots = Math.max(readings.length - 1, 1);
+      const xScale = (idx) => (readings.length === 1 ? pad.left + plotW / 2 : pad.left + (idx / maxSlots) * plotW);
+      const pts = readings.map((r, idx) => ({
+        x: xScale(idx),
+        y: yScale(Number(r.prob_safe || 0)),
+        raw: r,
+      }));
+
+      if (pts.length > 1) {
+        const dLine = buildLinearPath(pts);
+        svg.appendChild(
+          svgEl("path", {
+            d: `${dLine} L ${pts[pts.length - 1].x.toFixed(2)} ${(pad.top + plotH).toFixed(2)} L ${pts[0].x.toFixed(2)} ${(pad.top + plotH).toFixed(2)} Z`,
+            fill: "rgba(15, 107, 115, 0.08)",
+          })
+        );
+        const pathEl = svgEl("path", { d: dLine, fill: "none", stroke: "#0F6B73", "stroke-width": 2.2, "stroke-linejoin": "round" });
+        if (animateLine) {
+          animateStrokeDraw(pathEl, 600, 0);
+        }
+        svg.appendChild(pathEl);
+      }
+
+      const tickStep = Math.max(1, Math.floor(readings.length / 8));
+      pts.forEach((pt, idx) => {
+        const r = pt.raw;
+        const isLast = idx === pts.length - 1;
+        const color = r.prediction === 1 ? "#137A55" : "#B9382C";
+        if (isLast) {
+          svg.appendChild(svgEl("circle", { cx: pt.x, cy: pt.y, r: 9, fill: color, opacity: 0.2 }));
+        }
+        const dot = svgEl("circle", {
+          cx: pt.x,
+          cy: pt.y,
+          r: isLast ? 5 : 3.6,
+          fill: color,
+          stroke: "#FFFFFF",
+          "stroke-width": 1.4,
+          style: "cursor:pointer",
+        });
+
+        if (idx % tickStep === 0 || isLast) {
+          svg.appendChild(svgEl("text", { x: pt.x, y: pad.top + plotH + 16, "text-anchor": "middle", class: "hydro-axis-text" }, `#${r.tickNum}`));
+        }
+
+        dot.addEventListener("mousemove", (ev) => {
+          const topEx = r.top_exceedances?.[0];
+          const exText = topEx ? `${topEx.label}: ${topEx.value} ${topEx.unit}` : "Semua di bawah batas";
+          positionTooltip(
+            wrap,
+            tooltip,
+            ev.clientX,
+            ev.clientY,
+            `<div class="tip-title">Tick #${r.tickNum} (Baris Dataset #${r.dataset_row})</div>
+             <div class="tip-row"><span class="tip-dot" style="background:${color}"></span><span>Status</span><strong>${r.label} (${(r.prob_safe * 100).toFixed(1)}%)</strong></div>
+             <div class="tip-row"><span class="tip-dot" style="background:#7C878D"></span><span>Pemicu Utama</span><strong>${escapeHtml(exText)}</strong></div>`
+          );
+        });
+        dot.addEventListener("mouseleave", () => hideTooltip(tooltip));
+        svg.appendChild(dot);
+      });
+    }
+
+    svg.appendChild(svgEl("text", { x: pad.left + plotW / 2, y: H - 5, "text-anchor": "middle", class: "hydro-axis-title" }, "Urutan Pembacaan Sensor (Window Rolling 25 Tick)"));
+    svgHolder.appendChild(svg);
+  }
+
   window.HydroCharts = {
     renderLineChart,
     renderDonutChart,
@@ -1609,5 +1802,7 @@
     renderScorePositionChart,
     renderBatchSigmoidScatterChart,
     renderHorizontalPercentBarChart,
+    renderTrajectoryStepChart,
+    renderTelemetryLineChart,
   };
 })();

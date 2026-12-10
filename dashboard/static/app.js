@@ -33,6 +33,8 @@
   const VIEW_TITLES = {
     overview: "Ringkasan Model & Dataset",
     predict: "Prediksi Kualitas Air Interaktif",
+    treatment: "Rekomendasi Perbaikan Air (What-If Advisor)",
+    telemetry: "Simulasi Monitoring Sensor Real-Time",
     experiments: "Perbandingan 4 Eksperimen BPNN",
     dataset: "Data, Referensi Baku Mutu & Galeri",
     methodology: "Metodologi BPNN & Verifikasi Model",
@@ -41,6 +43,7 @@
   const SERIES_COLORS = ["#0F6B73", "#3B5B8C", "#C97A1B", "#B94A3E"];
 
   const state = {
+    staticMode: false,
     metadata: null,
     eda: null,
     thresholdAnalysis: null,
@@ -58,6 +61,22 @@
     batchCurveMode: "roc",
     predictMode: "batch",
     lightboxIndex: 0,
+    treatment: {
+      sourceFeatures: null,
+      whatIfFeatures: null,
+      result: null,
+      debounceTimer: null,
+    },
+    telemetry: {
+      running: false,
+      timerId: null,
+      queue: [],
+      cursor: 0,
+      windowReadings: [],
+      alerts: [],
+      tickCounter: 0,
+      alertTotal: 0,
+    },
   };
 
   const prefersReducedMotion = () =>
@@ -192,6 +211,14 @@
       } else if (state.predictMode === "batch" && state.batchResult) {
         requestAnimationFrame(() => renderBatchCharts(state.batchResult));
       }
+    } else if (viewName === "treatment") {
+      if (state.treatment.result) {
+        requestAnimationFrame(() => renderTreatmentTrajectory(state.treatment.result));
+      } else {
+        runTreatmentOptimization(true);
+      }
+    } else if (viewName === "telemetry") {
+      requestAnimationFrame(() => renderTelemetryView(true));
     }
   }
 
@@ -421,6 +448,15 @@
     document.getElementById("presetZeroBtn").addEventListener("click", () => applyPreset("zero", true));
     document.getElementById("runSinglePredictBtn").addEventListener("click", () => runSinglePrediction(false));
 
+    const openTreatBtn = document.getElementById("openTreatmentFromSingleBtn");
+    if (openTreatBtn) {
+      openTreatBtn.addEventListener("click", () => {
+        state.treatment.sourceFeatures = { ...state.featureValues };
+        switchView("treatment");
+        runTreatmentOptimization(false);
+      });
+    }
+
     initBatchCsvControls();
   }
 
@@ -512,17 +548,22 @@
     btn.disabled = true;
 
     try {
-      const res = await fetch("/api/predict", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          features: state.featureValues,
-          threshold,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || "Gagal memproses prediksi.");
+      let data;
+      if (state.staticMode) {
+        data = window.HydroClientBPNN.predictSingle(state.featureValues, threshold);
+      } else {
+        const res = await fetch("/api/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            features: state.featureValues,
+            threshold,
+          }),
+        });
+        data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Gagal memproses prediksi.");
+        }
       }
       state.lastPrediction = data;
       renderSinglePredictionResult(data);
@@ -734,15 +775,22 @@
     const runBtn = document.getElementById("runBatchPredictBtn");
     runBtn.disabled = true;
 
-    const formData = new FormData();
-    formData.append("file", state.selectedBatchFile);
-    formData.append("threshold", document.getElementById("thresholdSlider").value);
+    const threshold = Number(document.getElementById("thresholdSlider").value);
 
     try {
-      const res = await fetch("/api/predict-batch", { method: "POST", body: formData });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || "Gagal memproses CSV batch.");
+      let data;
+      if (state.staticMode) {
+        const csvText = await state.selectedBatchFile.text();
+        data = window.HydroClientBPNN.predictBatchCsv(csvText, threshold);
+      } else {
+        const formData = new FormData();
+        formData.append("file", state.selectedBatchFile);
+        formData.append("threshold", String(threshold));
+        const res = await fetch("/api/predict-batch", { method: "POST", body: formData });
+        data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Gagal memproses CSV batch.");
+        }
       }
       state.batchResult = data;
       renderBatchResults(data);
@@ -1266,15 +1314,19 @@
 
   async function loadThresholdAnalysis() {
     try {
-      const res = await fetch("/api/threshold-analysis");
-      if (!res.ok) {
-        throw new Error(
-          res.status === 404
-            ? "Endpoint /api/threshold-analysis belum aktif. Restart server (python app.py) di terminal."
-            : `Gagal memuat analisis threshold (HTTP ${res.status}).`
-        );
+      if (state.staticMode) {
+        state.thresholdAnalysis = window.HydroClientBPNN.getThresholdAnalysis();
+      } else {
+        const res = await fetch("/api/threshold-analysis");
+        if (!res.ok) {
+          throw new Error(
+            res.status === 404
+              ? "Endpoint /api/threshold-analysis belum aktif. Restart server (python app.py) di terminal."
+              : `Gagal memuat analisis threshold (HTTP ${res.status}).`
+          );
+        }
+        state.thresholdAnalysis = await res.json();
       }
-      state.thresholdAnalysis = await res.json();
       syncThresholdAnalysisControls();
       renderThresholdAnalysis();
     } catch (err) {
@@ -1450,15 +1502,19 @@
 
   async function loadEdaAnalytics() {
     try {
-      const res = await fetch("/api/eda-analytics");
-      if (!res.ok) {
-        throw new Error(
-          res.status === 404
-            ? "Endpoint /api/eda-analytics belum aktif. Restart server (python app.py) di terminal."
-            : `Gagal memuat data distribusi EDA (HTTP ${res.status}).`
-        );
+      if (state.staticMode) {
+        state.eda = window.HydroClientBPNN.getEdaAnalytics();
+      } else {
+        const res = await fetch("/api/eda-analytics");
+        if (!res.ok) {
+          throw new Error(
+            res.status === 404
+              ? "Endpoint /api/eda-analytics belum aktif. Restart server (python app.py) di terminal."
+              : `Gagal memuat data distribusi EDA (HTTP ${res.status}).`
+          );
+        }
+        state.eda = await res.json();
       }
-      state.eda = await res.json();
       renderEdaCharts();
     } catch (err) {
       state.eda = null;
@@ -1668,31 +1724,516 @@
   }
 
   // =========================================================================
+  // TREATMENT ADVISOR (WHAT-IF & COUNTERFACTUAL)
+  // =========================================================================
+  function initTreatmentAdvisor() {
+    state.treatment.sourceFeatures = { ...state.metadata.sample_presets.tidak_aman.features };
+
+    const slider = document.getElementById("treatThresholdSlider");
+    const valLabel = document.getElementById("treatThresholdVal");
+    slider.addEventListener("input", () => {
+      valLabel.textContent = Number(slider.value).toFixed(2);
+    });
+
+    document.getElementById("treatUnsafePresetBtn").addEventListener("click", () => {
+      state.treatment.sourceFeatures = { ...state.metadata.sample_presets.tidak_aman.features };
+      runTreatmentOptimization(false);
+    });
+
+    document.getElementById("treatFromSingleBtn").addEventListener("click", () => {
+      state.treatment.sourceFeatures = { ...state.featureValues };
+      runTreatmentOptimization(false);
+    });
+
+    document.getElementById("treatRandomCriticalBtn").addEventListener("click", async () => {
+      try {
+        let data;
+        if (state.staticMode) {
+          data = window.HydroClientBPNN.getTelemetryStream(10, "critical", 0.5);
+        } else {
+          const res = await fetch("/api/telemetry-stream?count=10&scenario=critical&threshold=0.5");
+          data = await res.json();
+          if (!res.ok) throw new Error(data.detail || "Gagal mengambil sampel kritis.");
+        }
+        if (!data.readings?.length) throw new Error("Gagal mengambil sampel kritis.");
+        const pick = data.readings[0];
+        state.treatment.sourceFeatures = { ...pick.features };
+        showToast(`Memuat sampel kritis #${pick.dataset_row} dari dataset.`);
+        runTreatmentOptimization(false);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    document.getElementById("runTreatmentBtn").addEventListener("click", () => runTreatmentOptimization(false));
+
+    document.getElementById("applyTreatmentToPredictBtn").addEventListener("click", () => {
+      const target = state.treatment.whatIfFeatures || state.treatment.result?.recommended_features;
+      if (!target) return;
+      state.metadata.features.forEach((f) => {
+        const val = target[f.name] ?? 0;
+        state.featureValues[f.name] = val;
+        const card = document.querySelector(`#featureInputsGrid .feature-field[data-feature="${f.name}"]`);
+        if (card) {
+          card.querySelector(".feature-range").value = String(Math.min(f.max, val));
+          card.querySelector(".feature-num").value = String(val);
+          const exceeded = f.guideline === 0 ? val > 0 : val > f.guideline;
+          card.classList.toggle("exceeded", exceeded);
+        }
+      });
+      // Pindah ke tab Prediksi Sampel Tunggal agar perubahan langsung terlihat
+      state.predictMode = "single";
+      document.querySelectorAll("[data-predict-mode]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.predictMode === "single");
+      });
+      document.getElementById("predictSinglePanel").classList.add("active");
+      document.getElementById("predictBatchPanel").classList.remove("active");
+      switchView("predict");
+      runSinglePrediction(false);
+    });
+  }
+
+  async function runTreatmentOptimization(silent = false) {
+    if (!state.treatment.sourceFeatures) {
+      state.treatment.sourceFeatures = { ...state.metadata.sample_presets.tidak_aman.features };
+    }
+    const threshold = Number(document.getElementById("treatThresholdSlider").value);
+    const maxChanges = Number(document.getElementById("treatMaxChangesSelect").value);
+    const btn = document.getElementById("runTreatmentBtn");
+    btn.disabled = true;
+
+    try {
+      let data;
+      if (state.staticMode) {
+        data = window.HydroClientBPNN.recommendTreatment(state.treatment.sourceFeatures, threshold, maxChanges);
+      } else {
+        const res = await fetch("/api/recommend-treatment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            features: state.treatment.sourceFeatures,
+            threshold,
+            max_changes: maxChanges,
+          }),
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Gagal menghitung rekomendasi treatment.");
+      }
+      state.treatment.result = data;
+      state.treatment.whatIfFeatures = { ...data.recommended_features };
+      renderTreatmentResult(data);
+      if (!silent) {
+        showToast(
+          data.reached_safe
+            ? `Solusi ditemukan (${data.steps.length} tahap): ${(data.final_prob * 100).toFixed(1)}% Aman`
+            : `Probabilitas naik ke ${(data.final_prob * 100).toFixed(1)}%`
+        );
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderTreatmentTrajectory(data) {
+    const host = document.getElementById("treatmentTrajectoryChart");
+    if (!host || !window.HydroCharts) return;
+    window.HydroCharts.renderTrajectoryStepChart(host, {
+      trajectory: data.trajectory,
+      threshold: data.threshold,
+      height: 265,
+    });
+  }
+
+  function renderTreatmentResult(data) {
+    document.getElementById("treatInitialProb").textContent = `${(data.initial_prob * 100).toFixed(2)}%`;
+    document.getElementById("treatFinalProb").textContent = `${(data.final_prob * 100).toFixed(2)}%`;
+    document.getElementById("treatGainProb").textContent = `${data.prob_gain >= 0 ? "+" : ""}${(data.prob_gain * 100).toFixed(2)}%`;
+
+    const statusEl = document.getElementById("treatStatusVal");
+    statusEl.className = `kpi-value ${data.reached_safe ? "text-safe" : "text-unsafe"}`;
+    statusEl.textContent = data.already_safe ? "Sudah Aman" : data.reached_safe ? "Berhasil Aman" : "Belum Mencapai Batas";
+    document.getElementById("treatStepsCountFoot").textContent = data.already_safe
+      ? "Tidak memerlukan intervensi"
+      : `${data.steps.length} intervensi parameter direkomendasikan`;
+
+    renderTreatmentTrajectory(data);
+
+    const stepsBox = document.getElementById("treatmentStepsList");
+    if (data.already_safe) {
+      stepsBox.innerHTML = `<p class="empty-note text-safe">Sampel ini sudah memenuhi threshold kelayakan (${(data.threshold * 100).toFixed(0)}%). Tidak ada perubahan wajib.</p>`;
+    } else if (!data.steps.length) {
+      stepsBox.innerHTML = `<p class="empty-note">Tidak ditemukan perubahan tunggal yang signifikan. Naikkan Maks Perubahan atau coba sampel lain.</p>`;
+    } else {
+      stepsBox.innerHTML = data.steps
+        .map(
+          (st) => `
+          <div class="treatment-step-card">
+            <div class="treatment-step-top">
+              <span class="treatment-step-title">Tahap ${st.step}: ${st.action_type} ${st.label}</span>
+              <span class="treatment-step-delta">+${(st.delta_prob * 100).toFixed(1)}% -> ${(st.prob_after * 100).toFixed(1)}%</span>
+            </div>
+            <div class="treatment-step-change">${st.from_value} ${st.unit} → <strong>${st.to_value} ${st.unit}</strong> (Baku mutu: ${st.guideline} ${st.unit})</div>
+            <div class="treatment-step-method">${st.treatment_method}</div>
+          </div>
+        `
+        )
+        .join("");
+    }
+
+    buildTreatmentWhatIfSliders(data);
+  }
+
+  function buildTreatmentWhatIfSliders(data) {
+    const grid = document.getElementById("treatmentWhatIfGrid");
+    const badge = document.getElementById("whatIfProbBadge");
+    const rec = state.treatment.whatIfFeatures;
+
+    badge.className = `status-badge ${data.final_prob >= data.threshold ? "safe" : "unsafe"}`;
+    badge.textContent = `Probabilitas Live: ${(data.final_prob * 100).toFixed(2)}%`;
+
+    const focusNames = data.steps.map((s) => s.name);
+    ["aluminium", "cadmium", "arsenic", "chloramine", "viruses", "nitrates"].forEach((fallbackName) => {
+      if (focusNames.length < 6 && !focusNames.includes(fallbackName)) {
+        focusNames.push(fallbackName);
+      }
+    });
+
+    const metaMap = Object.fromEntries(state.metadata.features.map((f) => [f.name, f]));
+    grid.innerHTML = "";
+
+    focusNames.slice(0, 6).forEach((name) => {
+      const f = metaMap[name];
+      if (!f) return;
+      const curVal = rec[name] ?? f.median;
+      const step = f.max <= 0.25 ? "0.001" : f.max <= 2 ? "0.01" : "0.05";
+
+      const card = document.createElement("div");
+      card.className = "feature-field";
+      card.innerHTML = `
+        <div class="feature-field-top">
+          <span class="feature-field-name">${f.label}</span>
+          <span class="feature-field-guide">Batas ${f.guideline} ${f.unit}</span>
+        </div>
+        <div class="feature-field-controls">
+          <input class="feature-range" type="range" min="0" max="${f.max}" step="${step}" value="${curVal}">
+          <input class="feature-num" type="number" min="0" step="${step}" value="${curVal}">
+        </div>
+      `;
+
+      const rangeEl = card.querySelector(".feature-range");
+      const numEl = card.querySelector(".feature-num");
+
+      const onChange = (raw) => {
+        const v = Math.max(0, Number(raw) || 0);
+        state.treatment.whatIfFeatures[name] = v;
+        rangeEl.value = String(Math.min(f.max, v));
+        numEl.value = String(v);
+        clearTimeout(state.treatment.debounceTimer);
+        state.treatment.debounceTimer = setTimeout(updateWhatIfPrediction, 160);
+      };
+
+      rangeEl.addEventListener("input", () => onChange(rangeEl.value));
+      numEl.addEventListener("input", () => onChange(numEl.value));
+      grid.appendChild(card);
+    });
+  }
+
+  async function updateWhatIfPrediction() {
+    const threshold = Number(document.getElementById("treatThresholdSlider").value);
+    const badge = document.getElementById("whatIfProbBadge");
+    try {
+      let d;
+      if (state.staticMode) {
+        d = window.HydroClientBPNN.predictSingle(state.treatment.whatIfFeatures, threshold);
+      } else {
+        const res = await fetch("/api/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            features: state.treatment.whatIfFeatures,
+            threshold,
+          }),
+        });
+        d = await res.json();
+        if (!res.ok) return;
+      }
+      const isSafe = d.prediction === 1;
+      badge.className = `status-badge ${isSafe ? "safe" : "unsafe"}`;
+      badge.textContent = `Probabilitas Live: ${(d.prob_safe * 100).toFixed(2)}% (${d.label})`;
+    } catch (_) {
+      // Abaikan gangguan sementara saat menggeser slider cepat
+    }
+  }
+
+  // =========================================================================
+  // LIVE TELEMETRY (SIMULASI MONITORING SENSOR REAL-TIME)
+  // =========================================================================
+  function initLiveTelemetry() {
+    document.getElementById("telemetryToggleBtn").addEventListener("click", () => {
+      if (state.telemetry.running) {
+        pauseTelemetryStream();
+      } else {
+        startTelemetryStream();
+      }
+    });
+
+    document.getElementById("telemetryResetBtn").addEventListener("click", resetTelemetryStream);
+    document.getElementById("telemetryScenarioSelect").addEventListener("change", resetTelemetryStream);
+    document.getElementById("telemetrySpeedSelect").addEventListener("change", () => {
+      if (state.telemetry.running) {
+        pauseTelemetryStream();
+        startTelemetryStream();
+      }
+    });
+  }
+
+  async function fetchTelemetryBatch() {
+    const scenario = document.getElementById("telemetryScenarioSelect").value;
+    const threshold = Number(document.getElementById("thresholdSlider")?.value || 0.5);
+    let data;
+    if (state.staticMode) {
+      data = window.HydroClientBPNN.getTelemetryStream(40, scenario, threshold);
+    } else {
+      const res = await fetch(`/api/telemetry-stream?count=40&scenario=${encodeURIComponent(scenario)}&threshold=${threshold}`);
+      data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Gagal memuat aliran sensor telemetry.");
+    }
+    state.telemetry.queue = data.readings || [];
+    state.telemetry.cursor = 0;
+  }
+
+  async function startTelemetryStream() {
+    const tel = state.telemetry;
+    if (tel.running) return;
+    try {
+      if (!tel.queue.length || tel.cursor >= tel.queue.length) {
+        await fetchTelemetryBatch();
+      }
+      tel.running = true;
+      updateTelemetryControlsUI();
+      if (!tel.windowReadings.length) {
+        await stepTelemetryTick();
+      }
+      const speedMs = Number(document.getElementById("telemetrySpeedSelect").value) || 1100;
+      tel.timerId = setInterval(stepTelemetryTick, speedMs);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  function pauseTelemetryStream() {
+    const tel = state.telemetry;
+    tel.running = false;
+    if (tel.timerId) {
+      clearInterval(tel.timerId);
+      tel.timerId = null;
+    }
+    updateTelemetryControlsUI();
+  }
+
+  async function resetTelemetryStream() {
+    const wasRunning = state.telemetry.running;
+    pauseTelemetryStream();
+    state.telemetry.queue = [];
+    state.telemetry.cursor = 0;
+    state.telemetry.windowReadings = [];
+    state.telemetry.alerts = [];
+    state.telemetry.tickCounter = 0;
+    state.telemetry.alertTotal = 0;
+    renderTelemetryView(true);
+    if (wasRunning) {
+      await startTelemetryStream();
+    }
+  }
+
+  function updateTelemetryControlsUI() {
+    const tel = state.telemetry;
+    document.getElementById("telemetryToggleLabel").textContent = tel.running ? "Jeda Monitoring" : "Mulai Monitoring";
+    document.getElementById("telemetryLiveDot").classList.toggle("running", tel.running);
+    const badge = document.getElementById("telemetryStatusBadge");
+    badge.className = `status-badge ${tel.running ? "safe" : "neutral"}`;
+    badge.textContent = tel.running ? "Monitoring Aktif" : "Siaga (Dijeda)";
+  }
+
+  async function stepTelemetryTick() {
+    const tel = state.telemetry;
+    if (!tel.running) return;
+    if (tel.cursor >= tel.queue.length) {
+      try {
+        await fetchTelemetryBatch();
+      } catch (err) {
+        pauseTelemetryStream();
+        showToast(err.message, true);
+        return;
+      }
+    }
+
+    const next = tel.queue[tel.cursor];
+    tel.cursor += 1;
+    if (!next) return;
+
+    tel.tickCounter += 1;
+    const item = { ...next, tickNum: tel.tickCounter };
+    tel.windowReadings.push(item);
+    if (tel.windowReadings.length > 25) {
+      tel.windowReadings.shift();
+    }
+
+    if (item.prediction === 0) {
+      tel.alertTotal += 1;
+      tel.alerts.unshift(item);
+      if (tel.alerts.length > 12) {
+        tel.alerts.pop();
+      }
+    }
+
+    renderTelemetryView(false);
+  }
+
+  function renderTelemetryView(animateLine = false) {
+    const tel = state.telemetry;
+    const latest = tel.windowReadings[tel.windowReadings.length - 1] || null;
+    const threshold = Number(document.getElementById("thresholdSlider")?.value || 0.5);
+
+    if (!latest) {
+      document.getElementById("telemetryLiveState").textContent = "Siaga";
+      document.getElementById("telemetryLiveState").className = "kpi-value";
+      document.getElementById("telemetryLatestRow").textContent = "Klik Mulai Monitoring untuk memulai aliran sensor";
+      document.getElementById("telemetryLatestProb").textContent = "—";
+      document.getElementById("telemetryWindowAvg").textContent = "—";
+      document.getElementById("telemetryAlertCount").textContent = "0";
+      document.getElementById("telemetrySensorsGrid").innerHTML = `<p class="empty-note">Klik Mulai Monitoring untuk melihat pembacaan sensor.</p>`;
+      document.getElementById("telemetryAlertLog").innerHTML = `<p class="empty-note">Belum ada insiden kontaminasi tercatat.</p>`;
+    } else {
+      const isSafe = latest.prediction === 1;
+      const stateEl = document.getElementById("telemetryLiveState");
+      stateEl.className = `kpi-value ${isSafe ? "text-safe" : "text-unsafe"}`;
+      stateEl.textContent = isSafe ? "NORMAL (AMAN)" : "BAHAYA (TIDAK AMAN)";
+      document.getElementById("telemetryLatestRow").textContent = `Tick #${latest.tickNum} · Baris Dataset #${latest.dataset_row}`;
+      document.getElementById("telemetryLatestProb").textContent = `${(latest.prob_safe * 100).toFixed(1)}%`;
+
+      const avgProb = tel.windowReadings.reduce((s, r) => s + r.prob_safe, 0) / tel.windowReadings.length;
+      document.getElementById("telemetryWindowAvg").textContent = `${(avgProb * 100).toFixed(1)}%`;
+      document.getElementById("telemetryAlertCount").textContent = String(tel.alertTotal);
+
+      document.getElementById("telemetrySensorsGrid").innerHTML = latest.key_sensors
+        .map(
+          (s) => `
+          <div class="sensor-card${s.exceeded ? " exceeded" : ""}">
+            <div class="sensor-card-head">
+              <strong>${s.label}</strong>
+              <span>${s.exceeded ? "Melebihi Batas" : "Normal"}</span>
+            </div>
+            <div class="sensor-card-val">${s.value} <small style="font-size:11px;font-weight:500">${s.unit}</small></div>
+            <div class="sensor-card-guide">Baku Mutu: ${s.guideline} ${s.unit}</div>
+          </div>
+        `
+        )
+        .join("");
+
+      const alertBox = document.getElementById("telemetryAlertLog");
+      if (!tel.alerts.length) {
+        alertBox.innerHTML = `<p class="empty-note text-safe">Aliran air stabil, belum ada alarm kontaminasi.</p>`;
+      } else {
+        alertBox.innerHTML = tel.alerts
+          .map((al, idx) => {
+            const topEx = al.top_exceedances?.[0];
+            const desc = topEx
+              ? `${topEx.label}: ${topEx.value} ${topEx.unit} (batas ${topEx.guideline})`
+              : `${al.exceed_count} parameter melampaui batas`;
+            return `
+              <div class="alert-log-item">
+                <div class="alert-log-info">
+                  <strong>Tick #${al.tickNum} — P(Aman) ${(al.prob_safe * 100).toFixed(1)}%</strong>
+                  <span>Baris #${al.dataset_row} · ${desc}</span>
+                </div>
+                <button class="btn btn-outline btn-sm" type="button" data-alert-treat-idx="${idx}">Optimasi</button>
+              </div>
+            `;
+          })
+          .join("");
+
+        alertBox.querySelectorAll("[data-alert-treat-idx]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const al = tel.alerts[Number(btn.dataset.alertTreatIdx)];
+            if (!al) return;
+            pauseTelemetryStream();
+            state.treatment.sourceFeatures = { ...al.features };
+            switchView("treatment");
+            runTreatmentOptimization(false);
+          });
+        });
+      }
+    }
+
+    const host = document.getElementById("telemetryLineChart");
+    if (host && window.HydroCharts) {
+      window.HydroCharts.renderTelemetryLineChart(host, {
+        readings: tel.windowReadings,
+        threshold,
+        height: 265,
+        animate: animateLine,
+      });
+    }
+  }
+
+  // =========================================================================
   // BOOTSTRAP
   // =========================================================================
   async function init() {
     initSidebarAndNav();
 
     try {
-      const [metaRes, edaRes, threshRes] = await Promise.allSettled([
-        fetch("/api/metadata"),
-        fetch("/api/eda-analytics"),
-        fetch("/api/threshold-analysis"),
-      ]);
-
-      if (metaRes.status !== "fulfilled" || !metaRes.value.ok) {
-        throw new Error("Gagal memuat metadata model dari server.");
-      }
-      state.metadata = await metaRes.value.json();
-
-      if (edaRes.status === "fulfilled" && edaRes.value.ok) {
-        state.eda = await edaRes.value.json();
-      }
-      if (threshRes.status === "fulfilled" && threshRes.value.ok) {
-        state.thresholdAnalysis = await threshRes.value.json();
+      let hasApi = false;
+      try {
+        const healthRes = await fetch("/api/health");
+        if (healthRes.ok) {
+          const hJson = await healthRes.json();
+          hasApi = Boolean(hJson && hJson.status === "ok");
+        }
+      } catch (_) {
+        hasApi = false;
       }
 
-      const engineName = state.metadata.runtime.engine === "keras" ? "Keras (.keras)" : "Portable NumPy";
+      if (hasApi) {
+        state.staticMode = false;
+        const [metaRes, edaRes, threshRes] = await Promise.allSettled([
+          fetch("/api/metadata"),
+          fetch("/api/eda-analytics"),
+          fetch("/api/threshold-analysis"),
+        ]);
+
+        if (metaRes.status !== "fulfilled" || !metaRes.value.ok) {
+          throw new Error("Gagal memuat metadata model dari server.");
+        }
+        state.metadata = await metaRes.value.json();
+
+        if (edaRes.status === "fulfilled" && edaRes.value.ok) {
+          state.eda = await edaRes.value.json();
+        }
+        if (threshRes.status === "fulfilled" && threshRes.value.ok) {
+          state.thresholdAnalysis = await threshRes.value.json();
+        }
+      } else {
+        state.staticMode = true;
+        if (!window.HydroClientBPNN) {
+          throw new Error("Engine browser BPNN (bpnn-client.js) tidak ditemukan.");
+        }
+        await window.HydroClientBPNN.init("/data");
+        state.metadata = window.HydroClientBPNN.getMetadata();
+        state.eda = window.HydroClientBPNN.getEdaAnalytics();
+        state.thresholdAnalysis = window.HydroClientBPNN.getThresholdAnalysis();
+      }
+
+      const engineRaw = state.metadata.runtime.engine;
+      const engineName =
+        engineRaw === "keras"
+          ? "Keras (.keras)"
+          : engineRaw === "portable_numpy"
+            ? "Portable NumPy"
+            : engineRaw;
       document.getElementById("sidebarBestModelName").textContent = state.metadata.best_model.name;
       document.getElementById("sidebarEngineText").textContent = `Engine: ${engineName}`;
       document.getElementById("engineBadgeLabel").textContent = `BPNN · ${engineName}`;
@@ -1700,6 +2241,8 @@
       renderOverviewStatic();
       renderOverviewCharts();
       initPredictView();
+      initTreatmentAdvisor();
+      initLiveTelemetry();
       renderExperimentsStatic();
       initThresholdAnalysis();
       renderDatasetView();

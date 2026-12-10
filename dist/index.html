@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HydroBPNN — Dashboard Klasifikasi Kualitas Air</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+    <!-- Collapsible Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi Dashboard">
+      <div class="sidebar-header">
+        <a href="#overview" class="brand" data-nav="overview">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+              <path d="M9.5 14.5a2.5 2.5 0 0 0 5 0"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-title">HydroBPNN</span>
+            <span class="brand-sub">Water Quality Lab</span>
+          </span>
+        </a>
+        <button class="sidebar-toggle-btn" id="sidebarToggleBtn" type="button" title="Buka/Tutup Sidebar (Tombol [)" aria-label="Buka/Tutup Sidebar" aria-expanded="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+            <path d="M9 4v16"/>
+            <path class="chevron-path" d="M15 9l-3 3 3 3"/>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">Menu Analisis</div>
+
+        <button class="nav-item active" type="button" data-nav="overview" data-tooltip="Ringkasan">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="9" rx="1"/>
+              <rect x="14" y="3" width="7" height="5" rx="1"/>
+              <rect x="14" y="12" width="7" height="9" rx="1"/>
+              <rect x="3" y="16" width="7" height="5" rx="1"/>
+            </svg>
+          </span>
+          <span class="nav-label">Ringkasan</span>
+        </button>
+
+        <button class="nav-item" type="button" data-nav="predict" data-tooltip="Prediksi Interaktif">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 3h6"/>
+              <path d="M10 3v5l-5.5 9.5A2 2 0 0 0 6.2 20.5h11.6a2 2 0 0 0 1.7-3L14 8V3"/>
+              <path d="M7.5 15h9"/>
+            </svg>
+          </span>
+          <span class="nav-label">Prediksi Interaktif</span>
+        </button>
+
+        <button class="nav-item" type="button" data-nav="treatment" data-tooltip="Treatment Advisor">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>
+            </svg>
+          </span>
+          <span class="nav-label">Treatment Advisor</span>
+        </button>
+
+        <button class="nav-item" type="button" data-nav="telemetry" data-tooltip="Live Telemetry">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+          </span>
+          <span class="nav-label">Live Telemetry</span>
+        </button>
+
+        <button class="nav-item" type="button" data-nav="experiments" data-tooltip="Perbandingan Eksperimen">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3v18h18"/>
+              <path d="M7 16l4-5 4 3 5-7"/>
+            </svg>
+          </span>
+          <span class="nav-label">Perbandingan Eksperimen</span>
+        </button>
+
+        <button class="nav-item" type="button" data-nav="dataset" data-tooltip="Data & Referensi Fitur">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <ellipse cx="12" cy="5" rx="8" ry="3"/>
+              <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/>
+              <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>
+            </svg>
+          </span>
+          <span class="nav-label">Data &amp; Referensi Fitur</span>
+        </button>
+
+        <button class="nav-item" type="button" data-nav="methodology" data-tooltip="Metodologi BPNN">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="5" cy="7" r="2"/>
+              <circle cx="5" cy="17" r="2"/>
+              <circle cx="12" cy="12" r="2"/>
+              <circle cx="19" cy="7" r="2"/>
+              <circle cx="19" cy="17" r="2"/>
+              <path d="M7 7.8l3.2 3.2M7 16.2l3.2-3.2M13.8 11l3.4-3.2M13.8 13l3.4 3.2"/>
+            </svg>
+          </span>
+          <span class="nav-label">Metodologi BPNN</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="model-chip" id="sidebarModelChip">
+          <span class="status-dot"></span>
+          <div class="model-chip-text">
+            <span class="chip-title" id="sidebarBestModelName">Model 1 (Baseline)</span>
+            <span class="chip-sub" id="sidebarEngineText">Memuat engine...</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Buka Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+              <path d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+          </button>
+          <div>
+            <div class="topbar-kicker">Tugas Project 3 · Data Sains · Backpropagation Neural Network</div>
+            <h1 class="topbar-title" id="pageTitle">Ringkasan Model &amp; Dataset</h1>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="engine-pill" id="engineBadge" title="Engine inferensi aktif">
+            <span class="status-dot"></span>
+            <span id="engineBadgeLabel">BPNN Aktif</span>
+          </span>
+          <button class="btn btn-primary btn-sm" type="button" id="quickPredictBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14M13 5l7 7-7 7"/>
+            </svg>
+            <span>Uji Sampel Air</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-content" id="mainContent">
+        <!-- VIEW 1: OVERVIEW -->
+        <section class="view-section active" id="view-overview" aria-labelledby="pageTitle">
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-header">
+                <span class="kpi-label">Test Accuracy</span>
+                <span class="kpi-tag">Model Terbaik</span>
+              </div>
+              <div class="kpi-value mono" data-kpi="accuracy">0.00%</div>
+              <div class="kpi-foot" id="kpiBestArch">Arsitektur 20 → 16 → 1</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-header">
+                <span class="kpi-label">F1-Score (Kelas Aman)</span>
+                <span class="kpi-tag kpi-tag-accent">Metrik Utama</span>
+              </div>
+              <div class="kpi-value mono" data-kpi="f1">0.00%</div>
+              <div class="kpi-foot" id="kpiPrecRec">Precision — · Recall —</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-header">
+                <span class="kpi-label">ROC-AUC Score</span>
+                <span class="kpi-tag">Diskriminasi</span>
+              </div>
+              <div class="kpi-value mono" data-kpi="auc">0.0000</div>
+              <div class="kpi-foot" id="kpiMacroF1">Macro F1 —</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-header">
+                <span class="kpi-label">Dataset Bersih</span>
+                <span class="kpi-tag">20 Parameter</span>
+              </div>
+              <div class="kpi-value mono" data-kpi="cleanRows">0</div>
+              <div class="kpi-foot" id="kpiSplitFoot">Split 70% / 15% / 15%</div>
+            </article>
+          </div>
+
+          <div class="grid-asymmetric">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Kurva Pelatihan Model Terbaik</h2>
+                  <p class="card-subtitle" id="historySubtitle">Perkembangan performa training vs validation per epoch</p>
+                </div>
+                <div class="segmented" role="tablist" aria-label="Metrik Kurva Pelatihan">
+                  <button class="seg-btn active" type="button" data-history-metric="loss">Loss</button>
+                  <button class="seg-btn" type="button" data-history-metric="accuracy">Accuracy</button>
+                  <button class="seg-btn" type="button" data-history-metric="auc">AUC</button>
+                </div>
+              </div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="overviewHistoryChart"></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Distribusi &amp; Pembagian Data</h2>
+                  <p class="card-subtitle">Proporsi kelas biner is_safe setelah data cleaning</p>
+                </div>
+              </div>
+              <div class="chart-box chart-medium">
+                <div class="svg-chart-host" id="overviewDistributionChart"></div>
+              </div>
+              <div class="split-pills" id="overviewSplitPills"></div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Arsitektur Jaringan BPNN Terpilih</h2>
+                <p class="card-subtitle">Topologi multilayer perceptron terlatih dengan algoritma Backpropagation (Adam + Binary Cross-Entropy)</p>
+              </div>
+              <button class="btn btn-outline btn-sm" type="button" data-nav-jump="experiments">Lihat 4 Eksperimen</button>
+            </div>
+            <div class="arch-layout">
+              <div class="arch-svg-wrap" id="architectureSvgContainer"></div>
+              <div class="arch-specs" id="architectureSpecs"></div>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 2: PREDICT -->
+        <section class="view-section" id="view-predict">
+          <div class="predict-mode-bar">
+            <div class="segmented segmented-lg" role="tablist" aria-label="Mode Prediksi">
+              <button class="seg-btn active" type="button" data-predict-mode="batch">Uji Batch CSV</button>
+              <button class="seg-btn" type="button" data-predict-mode="single">Uji Sampel Tunggal</button>
+            </div>
+            <div class="threshold-control">
+              <label for="thresholdSlider">Ambang Keputusan (<span class="mono" id="thresholdValue">0.50</span>)</label>
+              <input type="range" id="thresholdSlider" min="0.10" max="0.90" step="0.01" value="0.50">
+            </div>
+          </div>
+
+          <!-- Submode: Single Sample -->
+          <div class="predict-panel" id="predictSinglePanel">
+            <div class="preset-toolbar card">
+              <div class="preset-group">
+                <span class="toolbar-label">Isi Cepat:</span>
+                <button class="btn btn-outline btn-sm" type="button" id="presetSafeBtn">Contoh Air Aman</button>
+                <button class="btn btn-outline btn-sm" type="button" id="presetUnsafeBtn">Contoh Air Tidak Aman</button>
+                <button class="btn btn-outline btn-sm" type="button" id="presetMedianBtn">Nilai Median</button>
+                <button class="btn btn-ghost btn-sm" type="button" id="presetZeroBtn">Reset 0</button>
+              </div>
+              <button class="btn btn-primary" type="button" id="runSinglePredictBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="5 3 19 12 5 21 5 3"/>
+                </svg>
+                <span>Klasifikasikan Sampel</span>
+              </button>
+            </div>
+
+            <div class="predict-grid">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Input 20 Parameter Kualitas Air</h2>
+                    <p class="card-subtitle">Geser slider atau ketik konsentrasi terukur; indikator menunjukkan status terhadap baku mutu</p>
+                  </div>
+                </div>
+                <div class="group-filter-bar" id="featureGroupTabs">
+                  <button class="pill-btn active" type="button" data-group="all">Semua (20)</button>
+                  <button class="pill-btn" type="button" data-group="metals">Logam Berat (8)</button>
+                  <button class="pill-btn" type="button" data-group="chemical">Kimia &amp; Disinfektan (8)</button>
+                  <button class="pill-btn" type="button" data-group="micro_rad">Mikrobiologi &amp; Radiologis (4)</button>
+                </div>
+                <div class="feature-inputs-grid" id="featureInputsGrid"></div>
+              </div>
+
+              <div class="predict-result-col">
+                <article class="card result-summary-card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Hasil Klasifikasi BPNN</h2>
+                      <p class="card-subtitle" id="resultEngineMeta">Probabilitas kelayakan minum (is_safe)</p>
+                    </div>
+                    <div class="toolbar-inline">
+                      <span class="status-badge neutral" id="resultStatusBadge">Siap Uji</span>
+                      <button class="btn btn-outline btn-sm" type="button" id="openTreatmentFromSingleBtn">Optimasi Treatment</button>
+                    </div>
+                  </div>
+
+                  <div class="gauge-wrap">
+                    <svg class="radial-gauge" viewBox="0 0 200 130" aria-label="Gauge Probabilitas Air Aman">
+                      <path class="gauge-track" d="M 24 112 A 76 76 0 0 1 176 112" fill="none" stroke-width="14" stroke-linecap="round"/>
+                      <path class="gauge-arc" id="gaugeArc" d="M 24 112 A 76 76 0 0 1 176 112" fill="none" stroke-width="14" stroke-linecap="round"/>
+                      <text x="100" y="88" text-anchor="middle" class="gauge-percent mono" id="gaugePercentText">--%</text>
+                      <text x="100" y="109" text-anchor="middle" class="gauge-caption">Probabilitas Aman</text>
+                    </svg>
+                  </div>
+
+                  <div class="prob-breakdown">
+                    <div class="prob-item">
+                      <span class="prob-label">P(Aman = 1)</span>
+                      <span class="prob-val mono" id="probSafeVal">—</span>
+                    </div>
+                    <div class="prob-item">
+                      <span class="prob-label">P(Tidak Aman = 0)</span>
+                      <span class="prob-val mono" id="probUnsafeVal">—</span>
+                    </div>
+                    <div class="prob-item">
+                      <span class="prob-label">Logit Output (z)</span>
+                      <span class="prob-val mono" id="logitVal">—</span>
+                    </div>
+                    <div class="prob-item">
+                      <span class="prob-label">Margin Threshold</span>
+                      <span class="prob-val mono" id="marginVal">—</span>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Kurva Sigmoid &amp; Batas Keputusan BPNN</h2>
+                      <p class="card-subtitle">Posisi sampel uji pada fungsi aktivasi σ(z) output layer</p>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-curve">
+                    <div class="svg-chart-host" id="sigmoidDecisionChart"></div>
+                  </div>
+                </article>
+
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Kurva Posisi Sampel pada Distribusi Klasifikasi</h2>
+                      <p class="card-subtitle" id="scoreDistSubtitle">Posisi skor sampel di antara populasi Aman vs Tidak Aman (Test Set)</p>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-curve">
+                    <div class="svg-chart-host" id="sampleScoreDistChart"></div>
+                  </div>
+                </article>
+              </div>
+            </div>
+
+            <div class="grid-equal">
+              <article class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Faktor Pengaruh Lokal BPNN</h2>
+                    <p class="card-subtitle">Perubahan probabilitas dibanding nilai median dataset (Top 8)</p>
+                  </div>
+                </div>
+                <div class="chart-box chart-impacts">
+                  <div class="svg-chart-host" id="impactBarChart"></div>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Profil Sampel vs Rata-rata Air Aman &amp; Baku Mutu</h2>
+                    <p class="card-subtitle">Perbandingan nilai terukur terhadap rata-rata air aman dan batas referensi</p>
+                  </div>
+                </div>
+                <div class="chart-box chart-impacts">
+                  <div class="svg-chart-host" id="sampleProfileChart"></div>
+                </div>
+              </article>
+            </div>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Pemeriksaan Baku Mutu Referensi</h2>
+                  <p class="card-subtitle">Parameter di atas batas WHO / US EPA / Permenkes RI No. 2/2023</p>
+                </div>
+                <span class="kpi-tag mono" id="exceedCountVal">—</span>
+              </div>
+              <div class="exceedance-list exceedance-grid" id="exceedanceList">
+                <p class="empty-note">Jalankan prediksi untuk melihat evaluasi baku mutu.</p>
+              </div>
+            </article>
+          </div>
+
+          <!-- Submode: Batch CSV -->
+          <div class="predict-panel active" id="predictBatchPanel">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Prediksi Batch File CSV</h2>
+                  <p class="card-subtitle">Unggah CSV berisi 20 kolom parameter kualitas air untuk klasifikasi massal sekaligus</p>
+                </div>
+                <button class="btn btn-outline btn-sm" type="button" id="downloadTemplateBtn">Unduh Template CSV</button>
+              </div>
+
+              <div class="dropzone" id="csvDropzone">
+                <input type="file" id="csvFileInput" accept=".csv" hidden>
+                <div class="dropzone-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                </div>
+                <p class="dropzone-title" id="dropzoneFileName">Tarik &amp; lepas file CSV di sini, atau klik untuk memilih file</p>
+                <p class="dropzone-hint">Kolom wajib: aluminium, ammonia, arsenic, ..., uranium (ejaan asli dataset termasuk <code>flouride</code>)</p>
+                <div class="dropzone-actions">
+                  <button class="btn btn-outline btn-sm" type="button" id="browseCsvBtn">Pilih File CSV</button>
+                  <button class="btn btn-primary btn-sm" type="button" id="runBatchPredictBtn" disabled>Proses Klasifikasi Batch</button>
+                </div>
+              </div>
+            </article>
+
+            <div class="batch-results hidden" id="batchResultsArea">
+              <div class="kpi-grid">
+                <article class="kpi-card">
+                  <div class="kpi-label">Baris Valid Diproses</div>
+                  <div class="kpi-value mono" id="batchValidRows">0</div>
+                  <div class="kpi-foot" id="batchDroppedNote">0 baris dibersihkan</div>
+                </article>
+                <article class="kpi-card">
+                  <div class="kpi-label">Diprediksi Aman (1)</div>
+                  <div class="kpi-value mono text-safe" id="batchSafeCount">0</div>
+                  <div class="kpi-foot" id="batchSafePct">0% dari total</div>
+                </article>
+                <article class="kpi-card">
+                  <div class="kpi-label">Diprediksi Tidak Aman (0)</div>
+                  <div class="kpi-value mono text-unsafe" id="batchUnsafeCount">0</div>
+                  <div class="kpi-foot">Tidak layak minum</div>
+                </article>
+                <article class="kpi-card">
+                  <div class="kpi-label">Akurasi Ground Truth</div>
+                  <div class="kpi-value mono" id="batchGtAcc">—</div>
+                  <div class="kpi-foot">Jika kolom is_safe tersedia</div>
+                </article>
+              </div>
+
+              <div class="batch-charts-grid">
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Proporsi Hasil Batch</h2>
+                      <p class="card-subtitle" id="batchDonutSubtitle">Distribusi hasil klasifikasi BPNN</p>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-medium">
+                    <div class="svg-chart-host" id="batchDonutChart"></div>
+                  </div>
+                  <div class="batch-proportion-summary" id="batchProportionSummary"></div>
+                </article>
+
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Distribusi Probabilitas Batch</h2>
+                      <p class="card-subtitle">Sebaran skor probabilitas Aman &amp; kurva distribusi terhadap threshold</p>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-tall">
+                    <div class="svg-chart-host" id="batchHistChart"></div>
+                  </div>
+                </article>
+              </div>
+
+              <div class="grid-equal">
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Kurva Sigmoid &amp; Sebaran Sampel CSV</h2>
+                      <p class="card-subtitle" id="batchSigmoidSubtitle">Posisi baris CSV pada kurva aktivasi σ(z) dan batas threshold</p>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-tall">
+                    <div class="svg-chart-host" id="batchSigmoidChart"></div>
+                  </div>
+                </article>
+
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Kurva Klasifikasi Batch</h2>
+                      <p class="card-subtitle" id="batchClassCurveSubtitle">Kurva ROC (bila ada label is_safe) atau sensitivitas threshold 0.10–0.90</p>
+                    </div>
+                    <div class="segmented" id="batchCurveModeGroup">
+                      <button class="seg-btn active" type="button" data-batch-curve="roc">Kurva ROC</button>
+                      <button class="seg-btn" type="button" data-batch-curve="sensitivity">Sensitivitas Threshold</button>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-tall">
+                    <div class="svg-chart-host" id="batchClassCurveChart"></div>
+                  </div>
+                </article>
+              </div>
+
+              <div class="grid-equal">
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Evaluasi Klasifikasi Batch</h2>
+                      <p class="card-subtitle" id="batchEvalSubtitle">Confusion Matrix atau distribusi keyakinan prediksi BPNN</p>
+                    </div>
+                  </div>
+                  <div class="batch-eval-wrap" id="batchEvalMatrixBox"></div>
+                </article>
+
+                <article class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">Top Pelanggaran Baku Mutu pada CSV</h2>
+                      <p class="card-subtitle">Persentase sampel CSV yang melampaui ambang WHO / US EPA / Permenkes</p>
+                    </div>
+                  </div>
+                  <div class="chart-box chart-impacts">
+                    <div class="svg-chart-host" id="batchExceedChart"></div>
+                  </div>
+                </article>
+              </div>
+
+              <article class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Pratinjau Hasil Klasifikasi</h2>
+                    <p class="card-subtitle">Menampilkan maksimal 100 baris pertama</p>
+                  </div>
+                  <div class="toolbar-inline">
+                    <div class="segmented" id="batchFilterGroup">
+                      <button class="seg-btn active" type="button" data-batch-filter="all">Semua</button>
+                      <button class="seg-btn" type="button" data-batch-filter="1">Aman</button>
+                      <button class="seg-btn" type="button" data-batch-filter="0">Tidak Aman</button>
+                    </div>
+                    <button class="btn btn-primary btn-sm" type="button" id="downloadBatchResultBtn">Unduh Hasil CSV</button>
+                  </div>
+                </div>
+                <div class="table-scroll table-scroll-tall">
+                  <table class="data-table" id="batchPreviewTable">
+                    <thead></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: EXPERIMENTS -->
+        <section class="view-section" id="view-experiments">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Tabel Perbandingan 4 Eksperimen Konfigurasi BPNN</h2>
+                <p class="card-subtitle">Klik salah satu baris model untuk memeriksa Confusion Matrix dan detail metriknya di bawah</p>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table interactive-table" id="experimentsTable">
+                <thead>
+                  <tr>
+                    <th>Eksperimen</th>
+                    <th>Hidden Layer</th>
+                    <th>BN / Dropout</th>
+                    <th class="num">LR</th>
+                    <th class="num">Epoch</th>
+                    <th class="num">Batch</th>
+                    <th class="num">Accuracy</th>
+                    <th class="num">Precision</th>
+                    <th class="num">Recall</th>
+                    <th class="num">F1-Score</th>
+                    <th class="num">ROC-AUC</th>
+                    <th class="num">Durasi</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </article>
+
+          <div class="grid-equal">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Perbandingan 5 Metrik Evaluasi</h2>
+                  <p class="card-subtitle">Kinerja pada Testing Set (1.198 sampel)</p>
+                </div>
+              </div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="experimentsMetricsChart"></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Kurva ROC Multi-Model</h2>
+                  <p class="card-subtitle">Klik legenda untuk menampilkan/menyembunyikan kurva model</p>
+                </div>
+              </div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="experimentsRocChart"></div>
+              </div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Confusion Matrix Explorer</h2>
+                <p class="card-subtitle">Pilih eksperimen untuk mengevaluasi distribusi True/False Positive &amp; Negative</p>
+              </div>
+              <div class="pill-group" id="cmModelSelector"></div>
+            </div>
+            <div class="cm-explorer-grid">
+              <div class="cm-matrix-wrap" id="cmMatrixDisplay"></div>
+              <div class="cm-details-wrap" id="cmDetailsDisplay"></div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Kurva Analisis Threshold (Precision, Recall &amp; F1-Score)</h2>
+                <p class="card-subtitle">Trade-off sensitivitas &amp; presisi Model Terbaik pada Test Set (1.198 sampel) untuk rentang threshold 0.10–0.90</p>
+              </div>
+              <div class="toolbar-inline">
+                <span class="status-badge safe" id="optimalThresholdBadge">Optimal: —</span>
+                <button class="btn btn-outline btn-sm" type="button" id="applyOptimalThresholdBtn">Terapkan ke Prediksi</button>
+              </div>
+            </div>
+            <div class="chart-box chart-tall">
+              <div class="svg-chart-host" id="thresholdCurveChart"></div>
+            </div>
+            <div class="threshold-sim-bar">
+              <div class="threshold-sim-slider">
+                <label for="expThresholdSlider">Simulasi Threshold (<span class="mono" id="expThresholdVal">0.50</span>)</label>
+                <input type="range" id="expThresholdSlider" min="0.10" max="0.90" step="0.05" value="0.50">
+              </div>
+              <div class="threshold-sim-kpis" id="expThresholdKpis"></div>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 4: DATASET & REFERENCES -->
+        <section class="view-section" id="view-dataset">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Alur Pembersihan &amp; Pembagian Dataset</h2>
+                <p class="card-subtitle">Sumber: Kaggle Water Quality (mssmartypants/water-quality)</p>
+              </div>
+            </div>
+            <div class="pipeline-steps" id="preprocessingPipelineSteps"></div>
+          </article>
+
+          <div class="grid-asymmetric">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Distribusi Fitur: Aman vs Tidak Aman</h2>
+                  <p class="card-subtitle" id="edaDistSubtitle">Perbandingan sebaran kelas (%) dan garis baku mutu referensi</p>
+                </div>
+                <select class="select-input" id="edaFeatureSelect" aria-label="Pilih Parameter Distribusi"></select>
+              </div>
+              <div class="eda-mini-stats" id="edaFeatureStats"></div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="edaDistChart"></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Ranking Korelasi Fitur terhadap is_safe</h2>
+                  <p class="card-subtitle">Korelasi Pearson pada 7.986 sampel bersih</p>
+                </div>
+                <div class="segmented" id="edaCorrLimitGroup">
+                  <button class="seg-btn active" type="button" data-corr-limit="10">Top 10</button>
+                  <button class="seg-btn" type="button" data-corr-limit="20">Semua 20</button>
+                </div>
+              </div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="edaCorrChart"></div>
+              </div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Referensi Baku Mutu &amp; Statistik 20 Parameter</h2>
+                <p class="card-subtitle">Justifikasi ilmiah berdasarkan WHO GDWQ, US EPA NPDWR, dan Permenkes RI No. 2 Tahun 2023</p>
+              </div>
+              <div class="toolbar-inline">
+                <input type="search" class="search-input" id="featureSearchInput" placeholder="Cari parameter atau sumber...">
+                <select class="select-input" id="featureCategoryFilter" aria-label="Filter Kategori Fitur">
+                  <option value="all">Semua Kategori</option>
+                  <option value="metals">Logam Berat</option>
+                  <option value="chemical">Kimia &amp; Disinfektan</option>
+                  <option value="micro_rad">Mikrobiologi &amp; Radiologis</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="featureRefTable">
+                <thead>
+                  <tr>
+                    <th>Kolom CSV</th>
+                    <th>Parameter</th>
+                    <th>Kategori</th>
+                    <th class="num">Min</th>
+                    <th class="num">Median</th>
+                    <th class="num">Max</th>
+                    <th class="num">Baku Mutu</th>
+                    <th>Sumber Referensi</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Galeri Visualisasi Google Colab</h2>
+                <p class="card-subtitle">Klik gambar untuk membuka pratinjau ukuran penuh (siap dilampirkan pada Bab IV laporan)</p>
+              </div>
+            </div>
+            <div class="figures-gallery" id="figuresGallery"></div>
+          </article>
+        </section>
+
+        <!-- VIEW 5: METHODOLOGY -->
+        <section class="view-section" id="view-methodology">
+          <div class="grid-equal">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Konsep Backpropagation Neural Network (BPNN)</h2>
+                  <p class="card-subtitle">Referensi: Rumelhart, Hinton &amp; Williams (1986)</p>
+                </div>
+              </div>
+              <div class="prose-block">
+                <div class="method-item">
+                  <h3>1. Forward Propagation &amp; Standardisasi</h3>
+                  <p>Setiap 20 parameter input dinormalisasi menggunakan <code>StandardScaler</code> (fit hanya pada data latih) agar rentang skala seragam, lalu dikalikan bobot dan bias menuju hidden layer dengan aktivasi <strong>ReLU</strong> sebelum menghasilkan probabilitas biner lewat aktivasi <strong>Sigmoid</strong>.</p>
+                </div>
+                <div class="method-item">
+                  <h3>2. Binary Cross-Entropy &amp; Backpropagation</h3>
+                  <p>Galat prediksi dihitung menggunakan fungsi kerugian <code>binary_crossentropy</code> dan dipropagasikan balik menggunakan turunan berantai (*chain rule*) untuk memperbarui bobot melalui optimizer <strong>Adam</strong>.</p>
+                </div>
+                <div class="method-item">
+                  <h3>3. Penanganan Class Imbalance &amp; Overfitting</h3>
+                  <p>Karena proporsi air Aman hanya <strong>11,39%</strong>, pelatihan menggunakan <code>class_weight='balanced'</code> (bobot kelas 1 = <code>4,388</code> vs kelas 0 = <code>0,564</code>) serta <code>EarlyStopping</code> (<code>patience=20</code>, <code>restore_best_weights=True</code>).</p>
+                </div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Verifikasi Model Portabel &amp; Runtime</h2>
+                  <p class="card-subtitle">Konsistensi numerik antara Keras (Colab) dan Dashboard</p>
+                </div>
+              </div>
+              <div class="verification-box" id="verificationSummaryBox"></div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Struktur Layer Model Terbaik</h2>
+                <p class="card-subtitle">Rincian arsitektur dan jumlah parameter yang diekspor ke <code>best_bpnn_portable.json</code></p>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="layersTable">
+                <thead>
+                  <tr>
+                    <th>Nama Layer</th>
+                    <th>Tipe Layer</th>
+                    <th>Output Shape</th>
+                    <th>Aktivasi</th>
+                    <th class="num">Jumlah Parameter</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 6: TREATMENT ADVISOR (WHAT-IF & COUNTERFACTUAL) -->
+        <section class="view-section" id="view-treatment">
+          <div class="preset-toolbar card">
+            <div class="preset-group">
+              <span class="toolbar-label">Sumber Sampel:</span>
+              <button class="btn btn-outline btn-sm" type="button" id="treatUnsafePresetBtn">Contoh Air Tidak Aman</button>
+              <button class="btn btn-outline btn-sm" type="button" id="treatRandomCriticalBtn">Sampel Kritis Acak</button>
+              <button class="btn btn-outline btn-sm" type="button" id="treatFromSingleBtn">Ambil dari Uji Sampel</button>
+            </div>
+            <div class="toolbar-inline">
+              <label class="inline-field">
+                <span>Maks Perubahan:</span>
+                <select class="select-input" id="treatMaxChangesSelect" aria-label="Maksimal Parameter Diubah">
+                  <option value="3">3 Parameter</option>
+                  <option value="5" selected>5 Parameter</option>
+                  <option value="6">6 Parameter</option>
+                </select>
+              </label>
+              <div class="threshold-control">
+                <label for="treatThresholdSlider">Target Threshold (<span class="mono" id="treatThresholdVal">0.50</span>)</label>
+                <input type="range" id="treatThresholdSlider" min="0.20" max="0.85" step="0.05" value="0.50">
+              </div>
+              <button class="btn btn-primary" type="button" id="runTreatmentBtn">Cari Rekomendasi Treatment</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-label">Probabilitas Awal</div>
+              <div class="kpi-value mono text-unsafe" id="treatInitialProb">—</div>
+              <div class="kpi-foot">Kondisi sebelum treatment</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Probabilitas Setelah Treatment</div>
+              <div class="kpi-value mono text-safe" id="treatFinalProb">—</div>
+              <div class="kpi-foot">Prediksi BPNN setelah perbaikan</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Peningkatan Kelayakan</div>
+              <div class="kpi-value mono" id="treatGainProb">—</div>
+              <div class="kpi-foot">Delta kenaikan probabilitas</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Status Target BPNN</div>
+              <div class="kpi-value" id="treatStatusVal" style="font-size:20px">—</div>
+              <div class="kpi-foot" id="treatStepsCountFoot">Menunggu analisis</div>
+            </article>
+          </div>
+
+          <div class="grid-equal">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Kurva Kenaikan Probabilitas per Tahap Treatment</h2>
+                  <p class="card-subtitle">Simulasi counterfactual bertahap langsung terhadap model BPNN</p>
+                </div>
+              </div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="treatmentTrajectoryChart"></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Rencana Tindakan Pengolahan Air</h2>
+                  <p class="card-subtitle">Urutan parameter paling efektif beserta metode teknik pengolahan</p>
+                </div>
+                <button class="btn btn-outline btn-sm" type="button" id="applyTreatmentToPredictBtn">Terapkan ke Uji Sampel</button>
+              </div>
+              <div class="treatment-steps-list" id="treatmentStepsList">
+                <p class="empty-note">Pilih sampel lalu klik Cari Rekomendasi Treatment.</p>
+              </div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Simulasi What-If Interaktif</h2>
+                <p class="card-subtitle">Geser slider parameter utama di bawah untuk melihat respons probabilitas BPNN secara langsung</p>
+              </div>
+              <span class="status-badge neutral" id="whatIfProbBadge">Probabilitas Live: —</span>
+            </div>
+            <div class="feature-inputs-grid" id="treatmentWhatIfGrid"></div>
+          </article>
+        </section>
+
+        <!-- VIEW 7: LIVE TELEMETRY -->
+        <section class="view-section" id="view-telemetry">
+          <div class="preset-toolbar card">
+            <div class="preset-group">
+              <button class="btn btn-primary" type="button" id="telemetryToggleBtn">
+                <span class="live-indicator-dot" id="telemetryLiveDot"></span>
+                <span id="telemetryToggleLabel">Mulai Monitoring</span>
+              </button>
+              <button class="btn btn-outline btn-sm" type="button" id="telemetryResetBtn">Reset Aliran</button>
+              <label class="inline-field">
+                <span>Skenario:</span>
+                <select class="select-input" id="telemetryScenarioSelect" aria-label="Skenario Aliran Sensor">
+                  <option value="mixed" selected>Operasional Normal + Lonjakan Insiden</option>
+                  <option value="normal">Air Bersih Stabil</option>
+                  <option value="critical">Kondisi Kritis Kontaminasi</option>
+                  <option value="random">Acak dari Dataset</option>
+                </select>
+              </label>
+              <label class="inline-field">
+                <span>Interval:</span>
+                <select class="select-input" id="telemetrySpeedSelect" aria-label="Kecepatan Update Sensor">
+                  <option value="1800">1,8 detik</option>
+                  <option value="1100" selected>1,1 detik</option>
+                  <option value="650">0,65 detik</option>
+                </select>
+              </label>
+            </div>
+            <span class="status-badge neutral" id="telemetryStatusBadge">Siaga (Dijeda)</span>
+          </div>
+
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-label">Status Pembacaan Terkini</div>
+              <div class="kpi-value" id="telemetryLiveState" style="font-size:22px">—</div>
+              <div class="kpi-foot" id="telemetryLatestRow">Belum ada pembacaan</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Probabilitas Aman Terkini</div>
+              <div class="kpi-value mono" id="telemetryLatestProb">—</div>
+              <div class="kpi-foot">Output real-time BPNN</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Rata-rata Window (25 Tick)</div>
+              <div class="kpi-value mono" id="telemetryWindowAvg">—</div>
+              <div class="kpi-foot">Stabilitas kualitas air</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Insiden Peringatan Dini</div>
+              <div class="kpi-value mono text-unsafe" id="telemetryAlertCount">0</div>
+              <div class="kpi-foot">Terdeteksi di bawah threshold</div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Grafik Live Monitoring Kelayakan Air (BPNN)</h2>
+                <p class="card-subtitle" id="telemetryStreamMeta">Aliran data sensor riil dari dataset waterQuality1.csv (rolling 25 tick)</p>
+              </div>
+            </div>
+            <div class="chart-box chart-tall">
+              <div class="svg-chart-host" id="telemetryLineChart"></div>
+            </div>
+          </article>
+
+          <div class="grid-equal">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Pembacaan 6 Sensor Utama Real-Time</h2>
+                  <p class="card-subtitle">Konsentrasi terkini beserta indikator status ambang baku mutu</p>
+                </div>
+              </div>
+              <div class="telemetry-sensors-grid" id="telemetrySensorsGrid">
+                <p class="empty-note">Klik Mulai Monitoring untuk melihat pembacaan sensor.</p>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Log Peringatan Dini (Early Warning Alert)</h2>
+                  <p class="card-subtitle">Klik Optimasi pada alarm untuk langsung mencari solusi di Treatment Advisor</p>
+                </div>
+              </div>
+              <div class="alert-log-list" id="telemetryAlertLog">
+                <p class="empty-note">Belum ada insiden kontaminasi tercatat.</p>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal for Figures -->
+  <div class="lightbox hidden" id="lightboxModal" role="dialog" aria-modal="true" aria-labelledby="lightboxTitle">
+    <div class="lightbox-backdrop" id="lightboxBackdrop"></div>
+    <div class="lightbox-dialog">
+      <div class="lightbox-header">
+        <div>
+          <h3 id="lightboxTitle">Visualisasi</h3>
+          <p id="lightboxDesc"></p>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="lightboxCloseBtn" type="button" aria-label="Tutup">Tutup (Esc)</button>
+      </div>
+      <div class="lightbox-body">
+        <img id="lightboxImg" src="" alt="">
+      </div>
+      <div class="lightbox-footer">
+        <button class="btn btn-outline btn-sm" id="lightboxPrevBtn" type="button">Sebelumnya</button>
+        <span class="mono" id="lightboxCounter">1 / 8</span>
+        <button class="btn btn-outline btn-sm" id="lightboxNextBtn" type="button">Berikutnya</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="/static/charts.js"></script>
+  <script src="/static/bpnn-client.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

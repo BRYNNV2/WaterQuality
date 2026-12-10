@@ -1481,6 +1481,155 @@ body {
   font-size: 22px;
 }
 
+.inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Treatment Advisor & Live Telemetry */
+.treatment-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.treatment-step-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.treatment-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.treatment-step-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.treatment-step-delta {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--safe);
+}
+
+.treatment-step-change {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.treatment-step-method {
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: justify;
+  text-justify: inter-word;
+}
+
+.live-indicator-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.live-indicator-dot.running {
+  background: #6ee7b7;
+  box-shadow: 0 0 0 3px rgba(110, 231, 183, 0.25);
+}
+
+.telemetry-sensors-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sensor-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.sensor-card.exceeded {
+  border-color: rgba(185, 56, 44, 0.35);
+  background: #fff9f9;
+}
+
+.sensor-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.sensor-card-val {
+  margin: 4px 0 2px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.sensor-card.exceeded .sensor-card-val {
+  color: var(--unsafe);
+}
+
+.sensor-card-guide {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.alert-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 330px;
+  overflow-y: auto;
+}
+
+.alert-log-item {
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(185, 56, 44, 0.2);
+  background: var(--unsafe-tint);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.alert-log-info strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--unsafe);
+}
+
+.alert-log-info span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
 .prop-row {
   display: flex;
   flex-direction: column;
@@ -1991,7 +2140,8 @@ body {
     padding: 18px 16px 32px;
   }
   .feature-inputs-grid,
-  .exceedance-grid {
+  .exceedance-grid,
+  .telemetry-sensors-grid {
     grid-template-columns: 1fr;
   }
 }

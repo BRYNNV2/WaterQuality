@@ -63,6 +63,24 @@
           <span class="nav-label">Prediksi Interaktif</span>
         </button>
 
+        <button class="nav-item" type="button" data-nav="treatment" data-tooltip="Treatment Advisor">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>
+            </svg>
+          </span>
+          <span class="nav-label">Treatment Advisor</span>
+        </button>
+
+        <button class="nav-item" type="button" data-nav="telemetry" data-tooltip="Live Telemetry">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+          </span>
+          <span class="nav-label">Live Telemetry</span>
+        </button>
+
         <button class="nav-item" type="button" data-nav="experiments" data-tooltip="Perbandingan Eksperimen">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -281,7 +299,10 @@
                       <h2 class="card-title">Hasil Klasifikasi BPNN</h2>
                       <p class="card-subtitle" id="resultEngineMeta">Probabilitas kelayakan minum (is_safe)</p>
                     </div>
-                    <span class="status-badge neutral" id="resultStatusBadge">Siap Uji</span>
+                    <div class="toolbar-inline">
+                      <span class="status-badge neutral" id="resultStatusBadge">Siap Uji</span>
+                      <button class="btn btn-outline btn-sm" type="button" id="openTreatmentFromSingleBtn">Optimasi Treatment</button>
+                    </div>
                   </div>
 
                   <div class="gauge-wrap">
@@ -785,6 +806,186 @@
             </div>
           </article>
         </section>
+
+        <!-- VIEW 6: TREATMENT ADVISOR (WHAT-IF & COUNTERFACTUAL) -->
+        <section class="view-section" id="view-treatment">
+          <div class="preset-toolbar card">
+            <div class="preset-group">
+              <span class="toolbar-label">Sumber Sampel:</span>
+              <button class="btn btn-outline btn-sm" type="button" id="treatUnsafePresetBtn">Contoh Air Tidak Aman</button>
+              <button class="btn btn-outline btn-sm" type="button" id="treatRandomCriticalBtn">Sampel Kritis Acak</button>
+              <button class="btn btn-outline btn-sm" type="button" id="treatFromSingleBtn">Ambil dari Uji Sampel</button>
+            </div>
+            <div class="toolbar-inline">
+              <label class="inline-field">
+                <span>Maks Perubahan:</span>
+                <select class="select-input" id="treatMaxChangesSelect" aria-label="Maksimal Parameter Diubah">
+                  <option value="3">3 Parameter</option>
+                  <option value="5" selected>5 Parameter</option>
+                  <option value="6">6 Parameter</option>
+                </select>
+              </label>
+              <div class="threshold-control">
+                <label for="treatThresholdSlider">Target Threshold (<span class="mono" id="treatThresholdVal">0.50</span>)</label>
+                <input type="range" id="treatThresholdSlider" min="0.20" max="0.85" step="0.05" value="0.50">
+              </div>
+              <button class="btn btn-primary" type="button" id="runTreatmentBtn">Cari Rekomendasi Treatment</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-label">Probabilitas Awal</div>
+              <div class="kpi-value mono text-unsafe" id="treatInitialProb">—</div>
+              <div class="kpi-foot">Kondisi sebelum treatment</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Probabilitas Setelah Treatment</div>
+              <div class="kpi-value mono text-safe" id="treatFinalProb">—</div>
+              <div class="kpi-foot">Prediksi BPNN setelah perbaikan</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Peningkatan Kelayakan</div>
+              <div class="kpi-value mono" id="treatGainProb">—</div>
+              <div class="kpi-foot">Delta kenaikan probabilitas</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Status Target BPNN</div>
+              <div class="kpi-value" id="treatStatusVal" style="font-size:20px">—</div>
+              <div class="kpi-foot" id="treatStepsCountFoot">Menunggu analisis</div>
+            </article>
+          </div>
+
+          <div class="grid-equal">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Kurva Kenaikan Probabilitas per Tahap Treatment</h2>
+                  <p class="card-subtitle">Simulasi counterfactual bertahap langsung terhadap model BPNN</p>
+                </div>
+              </div>
+              <div class="chart-box chart-tall">
+                <div class="svg-chart-host" id="treatmentTrajectoryChart"></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Rencana Tindakan Pengolahan Air</h2>
+                  <p class="card-subtitle">Urutan parameter paling efektif beserta metode teknik pengolahan</p>
+                </div>
+                <button class="btn btn-outline btn-sm" type="button" id="applyTreatmentToPredictBtn">Terapkan ke Uji Sampel</button>
+              </div>
+              <div class="treatment-steps-list" id="treatmentStepsList">
+                <p class="empty-note">Pilih sampel lalu klik Cari Rekomendasi Treatment.</p>
+              </div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Simulasi What-If Interaktif</h2>
+                <p class="card-subtitle">Geser slider parameter utama di bawah untuk melihat respons probabilitas BPNN secara langsung</p>
+              </div>
+              <span class="status-badge neutral" id="whatIfProbBadge">Probabilitas Live: —</span>
+            </div>
+            <div class="feature-inputs-grid" id="treatmentWhatIfGrid"></div>
+          </article>
+        </section>
+
+        <!-- VIEW 7: LIVE TELEMETRY -->
+        <section class="view-section" id="view-telemetry">
+          <div class="preset-toolbar card">
+            <div class="preset-group">
+              <button class="btn btn-primary" type="button" id="telemetryToggleBtn">
+                <span class="live-indicator-dot" id="telemetryLiveDot"></span>
+                <span id="telemetryToggleLabel">Mulai Monitoring</span>
+              </button>
+              <button class="btn btn-outline btn-sm" type="button" id="telemetryResetBtn">Reset Aliran</button>
+              <label class="inline-field">
+                <span>Skenario:</span>
+                <select class="select-input" id="telemetryScenarioSelect" aria-label="Skenario Aliran Sensor">
+                  <option value="mixed" selected>Operasional Normal + Lonjakan Insiden</option>
+                  <option value="normal">Air Bersih Stabil</option>
+                  <option value="critical">Kondisi Kritis Kontaminasi</option>
+                  <option value="random">Acak dari Dataset</option>
+                </select>
+              </label>
+              <label class="inline-field">
+                <span>Interval:</span>
+                <select class="select-input" id="telemetrySpeedSelect" aria-label="Kecepatan Update Sensor">
+                  <option value="1800">1,8 detik</option>
+                  <option value="1100" selected>1,1 detik</option>
+                  <option value="650">0,65 detik</option>
+                </select>
+              </label>
+            </div>
+            <span class="status-badge neutral" id="telemetryStatusBadge">Siaga (Dijeda)</span>
+          </div>
+
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-label">Status Pembacaan Terkini</div>
+              <div class="kpi-value" id="telemetryLiveState" style="font-size:22px">—</div>
+              <div class="kpi-foot" id="telemetryLatestRow">Belum ada pembacaan</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Probabilitas Aman Terkini</div>
+              <div class="kpi-value mono" id="telemetryLatestProb">—</div>
+              <div class="kpi-foot">Output real-time BPNN</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Rata-rata Window (25 Tick)</div>
+              <div class="kpi-value mono" id="telemetryWindowAvg">—</div>
+              <div class="kpi-foot">Stabilitas kualitas air</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Insiden Peringatan Dini</div>
+              <div class="kpi-value mono text-unsafe" id="telemetryAlertCount">0</div>
+              <div class="kpi-foot">Terdeteksi di bawah threshold</div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Grafik Live Monitoring Kelayakan Air (BPNN)</h2>
+                <p class="card-subtitle" id="telemetryStreamMeta">Aliran data sensor riil dari dataset waterQuality1.csv (rolling 25 tick)</p>
+              </div>
+            </div>
+            <div class="chart-box chart-tall">
+              <div class="svg-chart-host" id="telemetryLineChart"></div>
+            </div>
+          </article>
+
+          <div class="grid-equal">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Pembacaan 6 Sensor Utama Real-Time</h2>
+                  <p class="card-subtitle">Konsentrasi terkini beserta indikator status ambang baku mutu</p>
+                </div>
+              </div>
+              <div class="telemetry-sensors-grid" id="telemetrySensorsGrid">
+                <p class="empty-note">Klik Mulai Monitoring untuk melihat pembacaan sensor.</p>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Log Peringatan Dini (Early Warning Alert)</h2>
+                  <p class="card-subtitle">Klik Optimasi pada alarm untuk langsung mencari solusi di Treatment Advisor</p>
+                </div>
+              </div>
+              <div class="alert-log-list" id="telemetryAlertLog">
+                <p class="empty-note">Belum ada insiden kontaminasi tercatat.</p>
+              </div>
+            </article>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -814,6 +1015,7 @@
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <script src="/static/charts.js"></script>
+  <script src="/static/bpnn-client.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
