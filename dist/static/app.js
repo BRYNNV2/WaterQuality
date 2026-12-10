@@ -32,7 +32,7 @@
 
   const VIEW_TITLES = {
     overview: "Ringkasan Model & Dataset",
-    predict: "Prediksi Kualitas Air Interaktif",
+    predict: "Klasifikasi Kelayakan Air Interaktif",
     treatment: "Rekomendasi Perbaikan Air (What-If Advisor)",
     telemetry: "Simulasi Monitoring Sensor Real-Time",
     experiments: "Perbandingan 4 Eksperimen BPNN",
@@ -69,6 +69,7 @@
     },
     telemetry: {
       running: false,
+      loading: false,
       timerId: null,
       queue: [],
       cursor: 0,
@@ -78,6 +79,9 @@
       alertTotal: 0,
     },
   };
+
+  let initReadyPromise = null;
+  let resolveInitReady = null;
 
   const prefersReducedMotion = () =>
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -189,6 +193,11 @@
     });
     document.getElementById("pageTitle").textContent = VIEW_TITLES[viewName];
 
+    if (viewName === "telemetry") {
+      requestAnimationFrame(() => renderTelemetryView(true));
+      return;
+    }
+
     if (!state.metadata) return;
     if (viewName === "overview") {
       renderOverviewCharts();
@@ -217,8 +226,6 @@
       } else {
         runTreatmentOptimization(true);
       }
-    } else if (viewName === "telemetry") {
-      requestAnimationFrame(() => renderTelemetryView(true));
     }
   }
 
@@ -2006,8 +2013,19 @@
 
   async function startTelemetryStream() {
     const tel = state.telemetry;
-    if (tel.running) return;
+    if (tel.running || tel.loading) return;
+    const toggleBtn = document.getElementById("telemetryToggleBtn");
+    const toggleLabel = document.getElementById("telemetryToggleLabel");
+    tel.loading = true;
+    if (toggleBtn) toggleBtn.disabled = true;
+    if (toggleLabel) toggleLabel.textContent = "Memuat...";
     try {
+      if (initReadyPromise && !state.metadata) {
+        await initReadyPromise;
+      }
+      if (state.staticMode && window.HydroClientBPNN && !window.HydroClientBPNN.isReady()) {
+        await window.HydroClientBPNN.init("/data");
+      }
       if (!tel.queue.length || tel.cursor >= tel.queue.length) {
         await fetchTelemetryBatch();
       }
@@ -2020,6 +2038,10 @@
       tel.timerId = setInterval(stepTelemetryTick, speedMs);
     } catch (err) {
       showToast(err.message, true);
+    } finally {
+      tel.loading = false;
+      if (toggleBtn) toggleBtn.disabled = false;
+      updateTelemetryControlsUI();
     }
   }
 
@@ -2183,7 +2205,11 @@
   // BOOTSTRAP
   // =========================================================================
   async function init() {
+    initReadyPromise = new Promise((resolve) => {
+      resolveInitReady = resolve;
+    });
     initSidebarAndNav();
+    initLiveTelemetry();
 
     try {
       let hasApi = false;
@@ -2199,23 +2225,11 @@
 
       if (hasApi) {
         state.staticMode = false;
-        const [metaRes, edaRes, threshRes] = await Promise.allSettled([
-          fetch("/api/metadata"),
-          fetch("/api/eda-analytics"),
-          fetch("/api/threshold-analysis"),
-        ]);
-
-        if (metaRes.status !== "fulfilled" || !metaRes.value.ok) {
+        const metaRes = await fetch("/api/metadata");
+        if (!metaRes.ok) {
           throw new Error("Gagal memuat metadata model dari server.");
         }
-        state.metadata = await metaRes.value.json();
-
-        if (edaRes.status === "fulfilled" && edaRes.value.ok) {
-          state.eda = await edaRes.value.json();
-        }
-        if (threshRes.status === "fulfilled" && threshRes.value.ok) {
-          state.thresholdAnalysis = await threshRes.value.json();
-        }
+        state.metadata = await metaRes.json();
       } else {
         state.staticMode = true;
         if (!window.HydroClientBPNN) {
@@ -2242,13 +2256,21 @@
       renderOverviewCharts();
       initPredictView();
       initTreatmentAdvisor();
-      initLiveTelemetry();
       renderExperimentsStatic();
       initThresholdAnalysis();
       renderDatasetView();
       renderMethodologyView();
+
+      if (!state.staticMode) {
+        loadEdaAnalytics();
+        loadThresholdAnalysis();
+      }
     } catch (err) {
       showToast(err.message || "Gagal menginisialisasi dashboard.", true);
+    } finally {
+      if (resolveInitReady) {
+        resolveInitReady();
+      }
     }
   }
 

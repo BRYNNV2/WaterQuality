@@ -1,5 +1,5 @@
 {
-  "project": "Klasifikasi Kualitas Air Menggunakan BPNN",
+  "project": "Klasifikasi Kelayakan Air untuk Konsumsi Menggunakan Backpropagation Neural Network (BPNN) Berdasarkan Parameter Kualitas Air",
   "dataset": {
     "source": "Kaggle - Water Quality (mssmartypants/water-quality)",
     "file": "waterQuality1.csv",

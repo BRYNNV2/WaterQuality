@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -22,9 +22,17 @@ service = WaterQualityBPNNService()
 
 app = FastAPI(
     title="HydroBPNN — Water Quality Classification Dashboard",
-    description="Dashboard interaktif klasifikasi kualitas air menggunakan Backpropagation Neural Network (BPNN).",
+    description="Dashboard interaktif klasifikasi kelayakan air untuk konsumsi menggunakan Backpropagation Neural Network (BPNN) berdasarkan parameter kualitas air.",
     version="1.3.0",
 )
+
+
+@app.middleware("http")
+async def disable_static_cache(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
