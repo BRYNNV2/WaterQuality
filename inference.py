@@ -37,6 +37,7 @@ TREATMENT_METHODS: dict[str, str] = {
 }
 
 
+# [ALGORITMA BPNN] Fungsi aktivasi neuron (ReLU di hidden layer, Sigmoid di output layer biner)
 def _apply_activation(x: np.ndarray, act_name: str) -> np.ndarray:
     """Menerapkan fungsi aktivasi secara numerik menggunakan NumPy."""
     if act_name == "relu":
@@ -87,6 +88,7 @@ class WaterQualityBPNNService:
         self._safe_means_map: dict[str, float] | None = None
         self._score_dist_cache: dict[str, Any] | None = None
 
+        # [ALGORITMA BPNN] Memuat model BPNN terlatih (.keras) dan StandardScaler (.pkl) hasil training Colab
         if keras_path.exists() and scaler_path.exists():
             try:
                 import joblib
@@ -103,6 +105,8 @@ class WaterQualityBPNNService:
         else:
             self.fallback_reason = "File best_bpnn_model.keras atau scaler.pkl tidak ditemukan."
 
+    # [ALGORITMA BPNN] Inti Forward Propagation BPNN (NumPy murni dari bobot hasil Backpropagation):
+    # StandardScaler -> Dense (out @ kernel + bias) -> BatchNormalization -> Aktivasi ReLU/Sigmoid -> P(Aman)
     def predict_proba_portable(self, x_raw: np.ndarray) -> np.ndarray:
         """Menjalankan forward pass BPNN murni dengan NumPy dari bobot JSON portabel."""
         out = (np.asarray(x_raw, dtype=np.float64) - self.scaler_mean) / self.scaler_scale
@@ -123,6 +127,7 @@ class WaterQualityBPNNService:
                 out = _apply_activation(out, layer["activation"])
         return np.clip(out.ravel(), 0.0, 1.0)
 
+    # [ALGORITMA BPNN] Router inferensi utama: menjalankan Keras model.predict() atau fallback Forward Pass NumPy
     def predict_proba_matrix(self, x_raw: np.ndarray) -> np.ndarray:
         """Menjalankan inferensi probabilitas menggunakan engine aktif (Keras atau fallback NumPy)."""
         arr = np.asarray(x_raw, dtype=np.float64)
@@ -151,6 +156,7 @@ class WaterQualityBPNNService:
             values.append(val)
         return np.array([values], dtype=np.float64)
 
+    # [ALGORITMA BPNN] Klasifikasi 1 sampel air menggunakan probabilitas BPNN + analisis sensitivitas fitur lokal
     def predict_single(self, features: dict[str, Any], threshold: float = 0.5) -> dict[str, Any]:
         """Memprediksi kelayakan 1 sampel air beserta analisis baku mutu dan dampak fitur lokal."""
         if not (0.05 <= threshold <= 0.95):
@@ -274,6 +280,7 @@ class WaterQualityBPNNService:
             "sample_profile": sample_profile,
         }
 
+    # [ALGORITMA BPNN] Klasifikasi massal (batch CSV) menggunakan BPNN + kurva Sigmoid, ROC-AUC, & Confusion Matrix
     def predict_batch_csv(self, csv_bytes: bytes, threshold: float = 0.5) -> dict[str, Any]:
         """Memproses file CSV batch dan mengembalikan ringkasan, preview tabel, serta CSV hasil."""
         if not (0.05 <= threshold <= 0.95):
@@ -757,6 +764,8 @@ class WaterQualityBPNNService:
         }
         return self._score_dist_cache
 
+    # [ALGORITMA BPNN + GREEDY COUNTERFACTUAL] Optimasi Treatment Advisor:
+    # Mencari kombinasi perubahan parameter air minimal yang menaikkan probabilitas BPNN >= threshold aman
     def recommend_treatment(
         self,
         features: dict[str, Any],
@@ -908,6 +917,7 @@ class WaterQualityBPNNService:
             "recommended_features": rec_dict,
         }
 
+    # [ALGORITMA BPNN] Klasifikasi real-time aliran data sensor (Live Telemetry) menggunakan model BPNN
     def get_telemetry_stream(
         self,
         count: int = 40,

@@ -32,6 +32,7 @@
   let _featureMetaMap = {};
   let _medians = [];
 
+  // [ALGORITMA BPNN] Fungsi aktivasi neuron di browser (ReLU untuk hidden layer, Sigmoid untuk output biner 0..1)
   function applyActivationVal(v, actName) {
     if (actName === "relu") return v > 0 ? v : 0;
     if (actName === "sigmoid") {
@@ -43,6 +44,8 @@
     throw new Error(`Aktivasi tidak didukung: ${actName}`);
   }
 
+  // [ALGORITMA BPNN] Inti Forward Propagation BPNN di browser (JavaScript murni dari bobot hasil Backpropagation):
+  // 1) Normalisasi StandardScaler -> 2) Perkalian matriks Dense (W*x + b) -> 3) BatchNormalization -> 4) Aktivasi ReLU/Sigmoid
   function predictProbaMatrix(rows) {
     if (!_portable) throw new Error("Model portabel belum dimuat.");
     const mean = _portable.scaler_mean;
@@ -115,6 +118,7 @@
     return Math.round(val * f) / f;
   }
 
+  // [ALGORITMA BPNN] Klasifikasi 1 sampel air di browser menggunakan predictProbaMatrix() + sensitivitas fitur
   function predictSingle(features, threshold = 0.5) {
     if (threshold < 0.05 || threshold > 0.95) {
       throw new Error("Threshold harus berada pada rentang 0.05 hingga 0.95.");
@@ -308,6 +312,7 @@
     };
   }
 
+  // [ALGORITMA BPNN] Klasifikasi batch file CSV di browser menggunakan predictProbaMatrix() + evaluasi ROC/Sigmoid
   function predictBatchCsv(csvText, threshold = 0.5) {
     if (threshold < 0.05 || threshold > 0.95) {
       throw new Error("Threshold harus berada pada rentang 0.05 hingga 0.95.");
@@ -564,6 +569,7 @@
     };
   }
 
+  // [ALGORITMA BPNN + GREEDY COUNTERFACTUAL] Pencarian rekomendasi perbaikan air (Treatment Advisor) memakai BPNN
   function recommendTreatment(features, threshold = 0.5, maxChanges = 5) {
     if (threshold < 0.05 || threshold > 0.95) {
       throw new Error("Threshold harus berada pada rentang 0.05 hingga 0.95.");
@@ -703,6 +709,7 @@
     return out;
   }
 
+  // [ALGORITMA BPNN] Klasifikasi aliran pembacaan sensor real-time (Live Telemetry) memakai BPNN di browser
   function getTelemetryStream(count = 40, scenario = "mixed", threshold = 0.5) {
     const safePool = _analytics?.telemetry_pool?.safe || [];
     const unsafePool = _analytics?.telemetry_pool?.unsafe || [];

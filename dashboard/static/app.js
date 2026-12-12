@@ -33,10 +33,9 @@
   const VIEW_TITLES = {
     overview: "Ringkasan Model & Dataset",
     predict: "Klasifikasi Kelayakan Air Interaktif",
-    treatment: "Rekomendasi Perbaikan Air (What-If Advisor)",
-    telemetry: "Simulasi Monitoring Sensor Real-Time",
     experiments: "Perbandingan 4 Eksperimen BPNN",
     dataset: "Data, Referensi Baku Mutu & Galeri",
+    variables: "Penjelasan 21 Variabel Dataset Kualitas Air",
     methodology: "Metodologi BPNN & Verifikasi Model",
   };
 
@@ -51,6 +50,8 @@
     historyMetric: "loss",
     selectedCmIndex: 0,
     activeFeatureGroup: "all",
+    activeVarCategory: "all",
+    guidelineMode: "kaggle",
     selectedEdaFeature: "aluminium",
     corrLimit: 10,
     featureValues: {},
@@ -61,27 +62,7 @@
     batchCurveMode: "roc",
     predictMode: "batch",
     lightboxIndex: 0,
-    treatment: {
-      sourceFeatures: null,
-      whatIfFeatures: null,
-      result: null,
-      debounceTimer: null,
-    },
-    telemetry: {
-      running: false,
-      loading: false,
-      timerId: null,
-      queue: [],
-      cursor: 0,
-      windowReadings: [],
-      alerts: [],
-      tickCounter: 0,
-      alertTotal: 0,
-    },
   };
-
-  let initReadyPromise = null;
-  let resolveInitReady = null;
 
   const prefersReducedMotion = () =>
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -193,11 +174,6 @@
     });
     document.getElementById("pageTitle").textContent = VIEW_TITLES[viewName];
 
-    if (viewName === "telemetry") {
-      requestAnimationFrame(() => renderTelemetryView(true));
-      return;
-    }
-
     if (!state.metadata) return;
     if (viewName === "overview") {
       renderOverviewCharts();
@@ -219,12 +195,6 @@
         runSinglePrediction(true);
       } else if (state.predictMode === "batch" && state.batchResult) {
         requestAnimationFrame(() => renderBatchCharts(state.batchResult));
-      }
-    } else if (viewName === "treatment") {
-      if (state.treatment.result) {
-        requestAnimationFrame(() => renderTreatmentTrajectory(state.treatment.result));
-      } else {
-        runTreatmentOptimization(true);
       }
     }
   }
@@ -406,6 +376,82 @@
   // =========================================================================
   // PREDICT VIEW (SINGLE + BATCH CSV)
   // =========================================================================
+  function getActiveGuideline(featureMeta) {
+    if (state.guidelineMode === "kaggle" && featureMeta.kaggle_guideline != null) {
+      return Number(featureMeta.kaggle_guideline);
+    }
+    return Number(featureMeta.guideline);
+  }
+
+  function formatGuidelineText(featureMeta) {
+    const guide = getActiveGuideline(featureMeta);
+    return guide === 0 ? `Batas: 0 ${featureMeta.unit}` : `Batas ≤ ${guide} ${featureMeta.unit}`;
+  }
+
+  function isValueExceeded(featureMeta, val) {
+    const guide = getActiveGuideline(featureMeta);
+    return guide === 0 ? val > 0 : val > guide;
+  }
+
+  function computeCurrentExceedances() {
+    if (!state.metadata?.features) return [];
+    const list = [];
+    state.metadata.features.forEach((f) => {
+      const val = Number(state.featureValues[f.name] ?? 0);
+      const guide = getActiveGuideline(f);
+      if (guide === 0 ? val > 0 : val > guide) {
+        list.push({
+          name: f.name,
+          label: f.label,
+          unit: f.unit,
+          value: Number(val.toFixed(4)),
+          guideline: guide,
+          ratio: guide === 0 ? null : Number((val / guide).toFixed(2)),
+        });
+      }
+    });
+    list.sort((a, b) => {
+      const aNull = a.ratio === null ? 1 : 0;
+      const bNull = b.ratio === null ? 1 : 0;
+      if (aNull !== bNull) return bNull - aNull;
+      return (b.ratio || 0) - (a.ratio || 0);
+    });
+    return list;
+  }
+
+  function refreshGuidelineModeUI() {
+    const isKaggle = state.guidelineMode === "kaggle";
+    const subEl = document.getElementById("guidelineModeSubtitle");
+    if (subEl) {
+      subEl.textContent = isKaggle
+        ? "Indikator warna kartu memakai ambang batas dataset Kaggle (waterQuality1.csv) yang dipelajari BPNN"
+        : "Indikator warna kartu memakai baku mutu standar WHO / US EPA / Permenkes RI No. 2/2023";
+    }
+    const exSubEl = document.getElementById("exceedanceSubtitle");
+    if (exSubEl) {
+      exSubEl.textContent = isKaggle
+        ? "Parameter di atas ambang batas dataset Kaggle (waterQuality1.csv)"
+        : "Parameter di atas batas WHO / US EPA / Permenkes RI No. 2/2023";
+    }
+
+    if (!state.metadata?.features) return;
+    state.metadata.features.forEach((f) => {
+      const val = Number(state.featureValues[f.name] ?? 0);
+      const card = document.querySelector(`#featureInputsGrid .feature-field[data-feature="${f.name}"]`);
+      if (card) {
+        const guideEl = card.querySelector(".feature-field-guide");
+        if (guideEl) guideEl.textContent = formatGuidelineText(f);
+        card.classList.toggle("exceeded", isValueExceeded(f, val));
+      }
+    });
+
+    if (state.lastPrediction) {
+      const exceedances = computeCurrentExceedances();
+      document.getElementById("exceedCountVal").textContent = `${exceedances.length} / 20 melewati batas`;
+      renderExceedanceList(exceedances);
+    }
+  }
+
   function initPredictView() {
     const thresholdSlider = document.getElementById("thresholdSlider");
     const thresholdValue = document.getElementById("thresholdValue");
@@ -446,6 +492,15 @@
       });
     });
 
+    document.querySelectorAll("#guidelineModeGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#guidelineModeGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.guidelineMode = btn.dataset.guidelineMode === "who" ? "who" : "kaggle";
+        refreshGuidelineModeUI();
+      });
+    });
+
     buildFeatureInputs();
     applyPreset("aman", false);
 
@@ -454,15 +509,6 @@
     document.getElementById("presetMedianBtn").addEventListener("click", () => applyPreset("median", true));
     document.getElementById("presetZeroBtn").addEventListener("click", () => applyPreset("zero", true));
     document.getElementById("runSinglePredictBtn").addEventListener("click", () => runSinglePrediction(false));
-
-    const openTreatBtn = document.getElementById("openTreatmentFromSingleBtn");
-    if (openTreatBtn) {
-      openTreatBtn.addEventListener("click", () => {
-        state.treatment.sourceFeatures = { ...state.featureValues };
-        switchView("treatment");
-        runTreatmentOptimization(false);
-      });
-    }
 
     initBatchCsvControls();
   }
@@ -480,7 +526,7 @@
       card.dataset.feature = f.name;
       card.dataset.group = group;
 
-      const guideLabel = f.guideline === 0 ? `Batas: 0 ${f.unit}` : `Batas ≤ ${f.guideline} ${f.unit}`;
+      const guideLabel = formatGuidelineText(f);
 
       card.innerHTML = `
         <div class="feature-field-top">
@@ -501,8 +547,7 @@
         state.featureValues[f.name] = val;
         rangeEl.value = String(Math.min(f.max, val));
         numEl.value = String(val);
-        const exceeded = f.guideline === 0 ? val > 0 : val > f.guideline;
-        card.classList.toggle("exceeded", exceeded);
+        card.classList.toggle("exceeded", isValueExceeded(f, val));
       };
 
       rangeEl.addEventListener("input", () => updateVal(rangeEl.value));
@@ -539,8 +584,7 @@
       if (card) {
         card.querySelector(".feature-range").value = String(Math.min(f.max, val));
         card.querySelector(".feature-num").value = String(val);
-        const exceeded = f.guideline === 0 ? val > 0 : val > f.guideline;
-        card.classList.toggle("exceeded", exceeded);
+        card.classList.toggle("exceeded", isValueExceeded(f, val));
       }
     });
 
@@ -601,9 +645,10 @@
     const pctText = document.getElementById("gaugePercentText");
     animateValue(pctText, 0, result.prob_safe * 100, 650, (v) => `${v.toFixed(1)}%`);
 
+    const exceedances = computeCurrentExceedances();
     document.getElementById("probSafeVal").textContent = `${(result.prob_safe * 100).toFixed(2)}%`;
     document.getElementById("probUnsafeVal").textContent = `${(result.prob_unsafe * 100).toFixed(2)}%`;
-    document.getElementById("exceedCountVal").textContent = `${result.exceedance_count} / 20 melewati batas`;
+    document.getElementById("exceedCountVal").textContent = `${exceedances.length} / 20 melewati batas`;
 
     const pClip = Math.min(Math.max(result.prob_safe, 1e-6), 1 - 1e-6);
     const logitZ = Number.isFinite(result.logit_z) ? result.logit_z : Math.log(pClip / (1 - pClip));
@@ -620,7 +665,7 @@
     renderScorePositionChart(result);
     renderImpactChart(result.top_impacts);
     renderSampleProfileChart(result.sample_profile);
-    renderExceedanceList(result.exceedances);
+    renderExceedanceList(exceedances);
   }
 
   function renderSigmoidDecisionChart(result, logitZ, thresholdLogit) {
@@ -1731,485 +1776,220 @@
   }
 
   // =========================================================================
-  // TREATMENT ADVISOR (WHAT-IF & COUNTERFACTUAL)
+  // VARIABLES GLOSSARY VIEW (21 VARIABEL)
   // =========================================================================
-  function initTreatmentAdvisor() {
-    state.treatment.sourceFeatures = { ...state.metadata.sample_presets.tidak_aman.features };
+  const VARIABLE_GLOSSARY = {
+    aluminium: {
+      summary: "Logam ringan yang banyak ditemukan di kerak bumi dan sering dipakai sebagai koagulan (tawas/alum) dalam proses penjernihan air baku untuk menggumpalkan partikel keruh.",
+      impact: "Kadar berlebih dapat meninggalkan residu logam pada air minum; paparan jangka panjang dikaitkan dengan iritasi saluran cerna dan risiko neurotoksik pada kondisi akumulasi tertentu.",
+    },
+    ammonia: {
+      summary: "Senyawa nitrogen anorganik (NH3/NH4+) yang berasal dari penguraian limbah organik, pupuk pertanian, limbah peternakan, atau proses disinfeksi berbasis kloramina.",
+      impact: "Indikator pencemaran biologis atau limbah domestik; kadar tinggi menimbulkan bau menyengat, mengganggu efektivitas klorinasi, serta memicu terbentuknya nitrit yang berbahaya.",
+    },
+    arsenic: {
+      summary: "Unsur metaloid beracun yang masuk ke air tanah melalui pelapukan mineral batuan geologi alami, aktivitas pertambangan, maupun residu pestisida industri.",
+      impact: "Termasuk kontaminan toksik prioritas WHO karena bersifat karsinogenik (risiko kanker kulit, paru-paru, kandung kemih) dan merusak sistem saraf serta pembuluh darah bila terakumulasi.",
+    },
+    barium: {
+      summary: "Logam alkali tanah alami yang larut ke dalam air tanah dari endapan mineral barit dan batuan kapur, atau berasal dari limbah pengeboran dan industri manufaktur.",
+      impact: "Konsumsi air dengan konsentrasi barium tinggi secara kronis dapat memengaruhi kerja jantung, memicu penyempitan pembuluh darah, dan meningkatkan tekanan darah.",
+    },
+    cadmium: {
+      summary: "Logam berat beracun yang dapat mencemari perairan dari limbah industri pelapisan logam, baterai, pupuk fosfat, serta korosi pada pipa galvanis tua.",
+      impact: "Sangat beracun walau dalam dosis sangat kecil (orde mikrogram); terakumulasi di ginjal dan hati, menyebabkan kerusakan tubulus ginjal dan pengeroposan tulang.",
+    },
+    chloramine: {
+      summary: "Senyawa disinfektan sekunder hasil reaksi klorin dan amonia (NH2Cl) yang digunakan PDAM/instalasi pengolahan air untuk membunuh bakteri secara tahan lama dalam jaringan pipa.",
+      impact: "Efektif menjaga sterilitas pipa distribusi bila terkontrol, tetapi kadar di atas batas menimbulkan rasa/bau kimia tajam, iritasi kulit/mata, serta berisiko bagi pasien hemodialisis.",
+    },
+    chromium: {
+      summary: "Logam berat yang hadir alami di batuan mineral maupun dari limbah penyamakan kulit, pelapisan krom (electroplating), tekstil, dan pewarna industri.",
+      impact: "Khusus bentuk heksavalen Cr(VI) bersifat karsinogenik, iritatif terhadap mukosa lambung, serta dapat merusak fungsi hati dan ginjal apabila melampaui baku mutu.",
+    },
+    copper: {
+      summary: "Logam esensial yang umumnya masuk ke air minum akibat korosi pipa air rumah tangga berbahan tembaga/kuningan atau dari limbah pertambangan dan pertanian.",
+      impact: "Diperlukan tubuh dalam jumlah renik, tetapi konsentrasi tinggi menimbulkan rasa logam getir, noda biru-hijau pada sanitasi, serta mual, muntah, hingga gangguan hati.",
+    },
+    flouride: {
+      summary: "Ion fluorida alami dari pelapukan mineral batuan atau hasil fluoridasi terkontrol pada sistem air bersih. Catatan: pada header CSV asli tertulis 'flouride' (typo dari Fluoride).",
+      impact: "Dalam dosis rendah membantu mencegah karies gigi, tetapi kelebihan kronis menyebabkan fluorosis gigi (bercak cokelat) hingga fluorosis tulang yang membuat tulang rapuh.",
+    },
+    bacteria: {
+      summary: "Parameter keberadaan mikroorganisme bakteri (termasuk indikator koliform/patogen) yang masuk melalui kontaminasi limbah tinja manusia/hewan atau kebocoran pipa distribusi.",
+      impact: "Air layak konsumsi tidak boleh mengandung bakteri patogen (batas 0) karena langsung memicu infeksi saluran pencernaan akut seperti diare, kolera, dan demam tifoid.",
+    },
+    viruses: {
+      summary: "Partikel virus patogen berukuran sangat kecil (seperti enterovirus, rotavirus, atau norovirus) yang mencemari sumber air dari limbah domestik yang tidak terolah.",
+      impact: "Tetap infeksius dalam jumlah sangat kecil (batas ideal 0) dan tahan lebih lama di air dibanding beberapa bakteri; menyebabkan gastroenteritis akut dan hepatitis A/E.",
+    },
+    lead: {
+      summary: "Logam berat timbal yang terutama terlepas ke air akibat korosi pipa distribusi timbal lama, sambungan solder, atau keran berbahan kuningan bertimbal.",
+      impact: "Bersifat neurotoksik kumulatif tanpa batas aman biologis di tubuh manusia; mengganggu perkembangan otak dan IQ pada anak-anak serta merusak ginjal dan saraf orang dewasa.",
+    },
+    nitrates: {
+      summary: "Senyawa ion nitrat (NO3-) yang sangat mudah larut dalam air, mayoritas berasal dari limpasan pupuk kimia pertanian, limbah peternakan, dan tangki septik.",
+      impact: "Konsentrasi tinggi berbahaya terutama bagi bayi di bawah 6 bulan karena tereduksi menjadi nitrit di tubuh dan memicu methemoglobinemia ('blue baby syndrome').",
+    },
+    nitrites: {
+      summary: "Senyawa nitrogen antara (NO2-) yang terbentuk dari oksidasi amonia atau reduksi nitrat di dalam tanah, sumber air, maupun pipa berkeadaan miskin oksigen.",
+      impact: "Lebih reaktif dan beracun dibanding nitrat pada dosis setara; mengikat hemoglobin sehingga mengurangi kapasitas pengangkutan oksigen darah.",
+    },
+    mercury: {
+      summary: "Logam berat raksa yang sangat berbahaya dari aktivitas pertambangan emas rakyat, limbah industri elektronik/kimia, atau deposisi polusi atmosfer.",
+      impact: "Menyerang sistem saraf pusat, ginjal, dan janin secara permanen; dalam bentuk metilmerkuri mudah terakumulasi secara biologis di rantai makanan perairan.",
+    },
+    perchlorate: {
+      summary: "Anion oksidator (ClO4-) yang sangat stabil di air tanah, berasal dari limbah propelan roket, bahan peledak, kembang api, atau pemutih klorin tua.",
+      impact: "Mengganggu penyerapan yodium oleh kelenjar tiroid sehingga dapat menurunkan produksi hormon tiroid yang vital bagi metabolisme dan perkembangan saraf.",
+    },
+    radium: {
+      summary: "Unsur radioaktif alami (isotop Ra-226 dan Ra-228) yang larut ke dalam akuifer air tanah dalam akibat peluruhan uranium dan torium di batuan granit/sedimen.",
+      impact: "Paparan radiasi pengion internal jangka panjang meningkatkan risiko kanker tulang, leukemia, dan kerusakan jaringan karena sifat kimianya menyerupai kalsium.",
+    },
+    selenium: {
+      summary: "Unsur metaloid jejak dari batuan sedimen tertentu, limpasan irigasi pertanian di lahan kaya mineral, serta abu pembakaran batu bara.",
+      impact: "Dibutuhkan tubuh dalam jumlah mikro, namun kelebihan kronis menyebabkan selenosis (kerontokan rambut, kuku rapuh, gangguan saraf tepi, dan iritasi pencernaan).",
+    },
+    silver: {
+      summary: "Logam mulia perak yang masuk ke air dari limbah industri fotografi/elektronik atau digunakan sebagai agen antimikroba pada media filter karbon aktif tertentu.",
+      impact: "Toksisitas akutnya relatif rendah dibanding merkuri/timbal, tetapi akumulasi dosis tinggi jangka panjang menyebabkan argiria (perubahan warna kulit keabu-abuan permanen).",
+    },
+    uranium: {
+      summary: "Logam berat radioaktif alami yang terbawa ke air tanah dari formasi batuan mineral uraninit, pelapukan geologi, atau aktivitas pertambangan.",
+      impact: "Meskipun radioaktif, risiko paling cepat pada manusia berasal dari toksisitas kimiawinya sebagai logam berat yang merusak nefron ginjal.",
+    },
+    is_safe: {
+      summary: "Variabel target (label kelas biner) pada dataset waterQuality1.csv yang menjadi tujuan pembelajaran algoritma Backpropagation Neural Network (BPNN).",
+      impact: "Bernilai 1 (Aman / Layak Konsumsi) atau 0 (Tidak Aman / Berisiko). Model BPNN memprediksi probabilitas P(is_safe = 1) melalui fungsi aktivasi Sigmoid di output layer.",
+    },
+  };
 
-    const slider = document.getElementById("treatThresholdSlider");
-    const valLabel = document.getElementById("treatThresholdVal");
-    slider.addEventListener("input", () => {
-      valLabel.textContent = Number(slider.value).toFixed(2);
-    });
-
-    document.getElementById("treatUnsafePresetBtn").addEventListener("click", () => {
-      state.treatment.sourceFeatures = { ...state.metadata.sample_presets.tidak_aman.features };
-      runTreatmentOptimization(false);
-    });
-
-    document.getElementById("treatFromSingleBtn").addEventListener("click", () => {
-      state.treatment.sourceFeatures = { ...state.featureValues };
-      runTreatmentOptimization(false);
-    });
-
-    document.getElementById("treatRandomCriticalBtn").addEventListener("click", async () => {
-      try {
-        let data;
-        if (state.staticMode) {
-          data = window.HydroClientBPNN.getTelemetryStream(10, "critical", 0.5);
-        } else {
-          const res = await fetch("/api/telemetry-stream?count=10&scenario=critical&threshold=0.5");
-          data = await res.json();
-          if (!res.ok) throw new Error(data.detail || "Gagal mengambil sampel kritis.");
-        }
-        if (!data.readings?.length) throw new Error("Gagal mengambil sampel kritis.");
-        const pick = data.readings[0];
-        state.treatment.sourceFeatures = { ...pick.features };
-        showToast(`Memuat sampel kritis #${pick.dataset_row} dari dataset.`);
-        runTreatmentOptimization(false);
-      } catch (err) {
-        showToast(err.message, true);
-      }
-    });
-
-    document.getElementById("runTreatmentBtn").addEventListener("click", () => runTreatmentOptimization(false));
-
-    document.getElementById("applyTreatmentToPredictBtn").addEventListener("click", () => {
-      const target = state.treatment.whatIfFeatures || state.treatment.result?.recommended_features;
-      if (!target) return;
-      state.metadata.features.forEach((f) => {
-        const val = target[f.name] ?? 0;
-        state.featureValues[f.name] = val;
-        const card = document.querySelector(`#featureInputsGrid .feature-field[data-feature="${f.name}"]`);
-        if (card) {
-          card.querySelector(".feature-range").value = String(Math.min(f.max, val));
-          card.querySelector(".feature-num").value = String(val);
-          const exceeded = f.guideline === 0 ? val > 0 : val > f.guideline;
-          card.classList.toggle("exceeded", exceeded);
-        }
+  function initVariablesView() {
+    document.querySelectorAll("#varCategoryTabs .pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#varCategoryTabs .pill-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.activeVarCategory = btn.dataset.varCat || "all";
+        renderVariablesCatalog();
       });
-      // Pindah ke tab Prediksi Sampel Tunggal agar perubahan langsung terlihat
-      state.predictMode = "single";
-      document.querySelectorAll("[data-predict-mode]").forEach((b) => {
-        b.classList.toggle("active", b.dataset.predictMode === "single");
-      });
-      document.getElementById("predictSinglePanel").classList.add("active");
-      document.getElementById("predictBatchPanel").classList.remove("active");
-      switchView("predict");
-      runSinglePrediction(false);
     });
+
+    const searchInput = document.getElementById("varSearchInput");
+    if (searchInput) {
+      searchInput.addEventListener("input", renderVariablesCatalog);
+    }
+
+    renderVariablesCatalog();
   }
 
-  async function runTreatmentOptimization(silent = false) {
-    if (!state.treatment.sourceFeatures) {
-      state.treatment.sourceFeatures = { ...state.metadata.sample_presets.tidak_aman.features };
-    }
-    const threshold = Number(document.getElementById("treatThresholdSlider").value);
-    const maxChanges = Number(document.getElementById("treatMaxChangesSelect").value);
-    const btn = document.getElementById("runTreatmentBtn");
-    btn.disabled = true;
+  function renderVariablesCatalog() {
+    const grid = document.getElementById("variablesCatalogGrid");
+    const badge = document.getElementById("varCountBadge");
+    if (!grid || !state.metadata) return;
 
-    try {
-      let data;
-      if (state.staticMode) {
-        data = window.HydroClientBPNN.recommendTreatment(state.treatment.sourceFeatures, threshold, maxChanges);
-      } else {
-        const res = await fetch("/api/recommend-treatment", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            features: state.treatment.sourceFeatures,
-            threshold,
-            max_changes: maxChanges,
-          }),
-        });
-        data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Gagal menghitung rekomendasi treatment.");
-      }
-      state.treatment.result = data;
-      state.treatment.whatIfFeatures = { ...data.recommended_features };
-      renderTreatmentResult(data);
-      if (!silent) {
-        showToast(
-          data.reached_safe
-            ? `Solusi ditemukan (${data.steps.length} tahap): ${(data.final_prob * 100).toFixed(1)}% Aman`
-            : `Probabilitas naik ke ${(data.final_prob * 100).toFixed(1)}%`
-        );
-      }
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-    }
-  }
+    const query = (document.getElementById("varSearchInput")?.value || "").trim().toLowerCase();
+    const cat = state.activeVarCategory || "all";
+    const dist = state.metadata.dataset.class_distribution;
 
-  function renderTreatmentTrajectory(data) {
-    const host = document.getElementById("treatmentTrajectoryChart");
-    if (!host || !window.HydroCharts) return;
-    window.HydroCharts.renderTrajectoryStepChart(host, {
-      trajectory: data.trajectory,
-      threshold: data.threshold,
-      height: 265,
+    const allVars = [
+      ...state.metadata.features.map((f, idx) => {
+        const group = FEATURE_GROUPS[f.name] || "chemical";
+        const gl = VARIABLE_GLOSSARY[f.name] || { summary: "", impact: "" };
+        const kagGuide = f.kaggle_guideline != null ? f.kaggle_guideline : f.guideline;
+        return {
+          index: idx + 1,
+          name: f.name,
+          label: f.label,
+          category: group,
+          categoryLabel: GROUP_LABELS[group],
+          roleLabel: "Fitur Input (X)",
+          isTarget: false,
+          summary: gl.summary,
+          impact: gl.impact,
+          specs: [
+            { k: "Rentang Dataset", v: `${f.min} – ${f.max} ${f.unit}` },
+            { k: "Median Dataset", v: `${f.median} ${f.unit}` },
+            { k: "Batas Dataset (Kaggle)", v: kagGuide === 0 ? `0 ${f.unit}` : `≤ ${kagGuide} ${f.unit}` },
+            { k: "Baku Mutu WHO / Permenkes", v: f.guideline === 0 ? `0 ${f.unit}` : `≤ ${f.guideline} ${f.unit}` },
+          ],
+        };
+      }),
+      {
+        index: 21,
+        name: "is_safe",
+        label: "Status Kelayakan Air (Target Klasifikasi)",
+        category: "target",
+        categoryLabel: "Variabel Target (Y)",
+        roleLabel: "Output Biner (0 / 1)",
+        isTarget: true,
+        summary: VARIABLE_GLOSSARY.is_safe.summary,
+        impact: VARIABLE_GLOSSARY.is_safe.impact,
+        specs: [
+          { k: "Tipe Data", v: "Integer Biner (0 / 1)" },
+          { k: "Kelas 1 (Aman)", v: `${dist["1_aman"].toLocaleString("id-ID")} sampel (11,39%)` },
+          { k: "Kelas 0 (Tidak Aman)", v: `${dist["0_tidak_aman"].toLocaleString("id-ID")} sampel (88,61%)` },
+          { k: "Aktivasi & Loss BPNN", v: "Sigmoid · Binary Cross-Entropy" },
+        ],
+      },
+    ];
+
+    const filtered = allVars.filter((item) => {
+      const matchCat = cat === "all" || item.category === cat;
+      const haystack = `${item.name} ${item.label} ${item.categoryLabel} ${item.summary} ${item.impact}`.toLowerCase();
+      return matchCat && (!query || haystack.includes(query));
     });
-  }
 
-  function renderTreatmentResult(data) {
-    document.getElementById("treatInitialProb").textContent = `${(data.initial_prob * 100).toFixed(2)}%`;
-    document.getElementById("treatFinalProb").textContent = `${(data.final_prob * 100).toFixed(2)}%`;
-    document.getElementById("treatGainProb").textContent = `${data.prob_gain >= 0 ? "+" : ""}${(data.prob_gain * 100).toFixed(2)}%`;
+    if (badge) {
+      badge.textContent = `Menampilkan ${filtered.length} / 21 variabel`;
+    }
 
-    const statusEl = document.getElementById("treatStatusVal");
-    statusEl.className = `kpi-value ${data.reached_safe ? "text-safe" : "text-unsafe"}`;
-    statusEl.textContent = data.already_safe ? "Sudah Aman" : data.reached_safe ? "Berhasil Aman" : "Belum Mencapai Batas";
-    document.getElementById("treatStepsCountFoot").textContent = data.already_safe
-      ? "Tidak memerlukan intervensi"
-      : `${data.steps.length} intervensi parameter direkomendasikan`;
+    if (!filtered.length) {
+      grid.innerHTML = `<article class="card" style="grid-column:1 / -1"><p class="empty-note">Tidak ada variabel yang cocok dengan kata kunci pencarian.</p></article>`;
+      return;
+    }
 
-    renderTreatmentTrajectory(data);
-
-    const stepsBox = document.getElementById("treatmentStepsList");
-    if (data.already_safe) {
-      stepsBox.innerHTML = `<p class="empty-note text-safe">Sampel ini sudah memenuhi threshold kelayakan (${(data.threshold * 100).toFixed(0)}%). Tidak ada perubahan wajib.</p>`;
-    } else if (!data.steps.length) {
-      stepsBox.innerHTML = `<p class="empty-note">Tidak ditemukan perubahan tunggal yang signifikan. Naikkan Maks Perubahan atau coba sampel lain.</p>`;
-    } else {
-      stepsBox.innerHTML = data.steps
-        .map(
-          (st) => `
-          <div class="treatment-step-card">
-            <div class="treatment-step-top">
-              <span class="treatment-step-title">Tahap ${st.step}: ${st.action_type} ${st.label}</span>
-              <span class="treatment-step-delta">+${(st.delta_prob * 100).toFixed(1)}% -> ${(st.prob_after * 100).toFixed(1)}%</span>
+    grid.innerHTML = filtered
+      .map(
+        (item) => `
+        <article class="variable-card${item.isTarget ? " is-target" : ""}">
+          <div class="variable-card-head">
+            <div class="variable-title-row">
+              <span class="variable-index">#${String(item.index).padStart(2, "0")}</span>
+              <h3 class="variable-title">${item.label}</h3>
+              <code class="variable-col-code">${item.name}</code>
             </div>
-            <div class="treatment-step-change">${st.from_value} ${st.unit} → <strong>${st.to_value} ${st.unit}</strong> (Baku mutu: ${st.guideline} ${st.unit})</div>
-            <div class="treatment-step-method">${st.treatment_method}</div>
-          </div>
-        `
-        )
-        .join("");
-    }
-
-    buildTreatmentWhatIfSliders(data);
-  }
-
-  function buildTreatmentWhatIfSliders(data) {
-    const grid = document.getElementById("treatmentWhatIfGrid");
-    const badge = document.getElementById("whatIfProbBadge");
-    const rec = state.treatment.whatIfFeatures;
-
-    badge.className = `status-badge ${data.final_prob >= data.threshold ? "safe" : "unsafe"}`;
-    badge.textContent = `Probabilitas Live: ${(data.final_prob * 100).toFixed(2)}%`;
-
-    const focusNames = data.steps.map((s) => s.name);
-    ["aluminium", "cadmium", "arsenic", "chloramine", "viruses", "nitrates"].forEach((fallbackName) => {
-      if (focusNames.length < 6 && !focusNames.includes(fallbackName)) {
-        focusNames.push(fallbackName);
-      }
-    });
-
-    const metaMap = Object.fromEntries(state.metadata.features.map((f) => [f.name, f]));
-    grid.innerHTML = "";
-
-    focusNames.slice(0, 6).forEach((name) => {
-      const f = metaMap[name];
-      if (!f) return;
-      const curVal = rec[name] ?? f.median;
-      const step = f.max <= 0.25 ? "0.001" : f.max <= 2 ? "0.01" : "0.05";
-
-      const card = document.createElement("div");
-      card.className = "feature-field";
-      card.innerHTML = `
-        <div class="feature-field-top">
-          <span class="feature-field-name">${f.label}</span>
-          <span class="feature-field-guide">Batas ${f.guideline} ${f.unit}</span>
-        </div>
-        <div class="feature-field-controls">
-          <input class="feature-range" type="range" min="0" max="${f.max}" step="${step}" value="${curVal}">
-          <input class="feature-num" type="number" min="0" step="${step}" value="${curVal}">
-        </div>
-      `;
-
-      const rangeEl = card.querySelector(".feature-range");
-      const numEl = card.querySelector(".feature-num");
-
-      const onChange = (raw) => {
-        const v = Math.max(0, Number(raw) || 0);
-        state.treatment.whatIfFeatures[name] = v;
-        rangeEl.value = String(Math.min(f.max, v));
-        numEl.value = String(v);
-        clearTimeout(state.treatment.debounceTimer);
-        state.treatment.debounceTimer = setTimeout(updateWhatIfPrediction, 160);
-      };
-
-      rangeEl.addEventListener("input", () => onChange(rangeEl.value));
-      numEl.addEventListener("input", () => onChange(numEl.value));
-      grid.appendChild(card);
-    });
-  }
-
-  async function updateWhatIfPrediction() {
-    const threshold = Number(document.getElementById("treatThresholdSlider").value);
-    const badge = document.getElementById("whatIfProbBadge");
-    try {
-      let d;
-      if (state.staticMode) {
-        d = window.HydroClientBPNN.predictSingle(state.treatment.whatIfFeatures, threshold);
-      } else {
-        const res = await fetch("/api/predict", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            features: state.treatment.whatIfFeatures,
-            threshold,
-          }),
-        });
-        d = await res.json();
-        if (!res.ok) return;
-      }
-      const isSafe = d.prediction === 1;
-      badge.className = `status-badge ${isSafe ? "safe" : "unsafe"}`;
-      badge.textContent = `Probabilitas Live: ${(d.prob_safe * 100).toFixed(2)}% (${d.label})`;
-    } catch (_) {
-      // Abaikan gangguan sementara saat menggeser slider cepat
-    }
-  }
-
-  // =========================================================================
-  // LIVE TELEMETRY (SIMULASI MONITORING SENSOR REAL-TIME)
-  // =========================================================================
-  function initLiveTelemetry() {
-    document.getElementById("telemetryToggleBtn").addEventListener("click", () => {
-      if (state.telemetry.running) {
-        pauseTelemetryStream();
-      } else {
-        startTelemetryStream();
-      }
-    });
-
-    document.getElementById("telemetryResetBtn").addEventListener("click", resetTelemetryStream);
-    document.getElementById("telemetryScenarioSelect").addEventListener("change", resetTelemetryStream);
-    document.getElementById("telemetrySpeedSelect").addEventListener("change", () => {
-      if (state.telemetry.running) {
-        pauseTelemetryStream();
-        startTelemetryStream();
-      }
-    });
-  }
-
-  async function fetchTelemetryBatch() {
-    const scenario = document.getElementById("telemetryScenarioSelect").value;
-    const threshold = Number(document.getElementById("thresholdSlider")?.value || 0.5);
-    let data;
-    if (state.staticMode) {
-      data = window.HydroClientBPNN.getTelemetryStream(40, scenario, threshold);
-    } else {
-      const res = await fetch(`/api/telemetry-stream?count=40&scenario=${encodeURIComponent(scenario)}&threshold=${threshold}`);
-      data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Gagal memuat aliran sensor telemetry.");
-    }
-    state.telemetry.queue = data.readings || [];
-    state.telemetry.cursor = 0;
-  }
-
-  async function startTelemetryStream() {
-    const tel = state.telemetry;
-    if (tel.running || tel.loading) return;
-    const toggleBtn = document.getElementById("telemetryToggleBtn");
-    const toggleLabel = document.getElementById("telemetryToggleLabel");
-    tel.loading = true;
-    if (toggleBtn) toggleBtn.disabled = true;
-    if (toggleLabel) toggleLabel.textContent = "Memuat...";
-    try {
-      if (initReadyPromise && !state.metadata) {
-        await initReadyPromise;
-      }
-      if (state.staticMode && window.HydroClientBPNN && !window.HydroClientBPNN.isReady()) {
-        await window.HydroClientBPNN.init("/data");
-      }
-      if (!tel.queue.length || tel.cursor >= tel.queue.length) {
-        await fetchTelemetryBatch();
-      }
-      tel.running = true;
-      updateTelemetryControlsUI();
-      if (!tel.windowReadings.length) {
-        await stepTelemetryTick();
-      }
-      const speedMs = Number(document.getElementById("telemetrySpeedSelect").value) || 1100;
-      tel.timerId = setInterval(stepTelemetryTick, speedMs);
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      tel.loading = false;
-      if (toggleBtn) toggleBtn.disabled = false;
-      updateTelemetryControlsUI();
-    }
-  }
-
-  function pauseTelemetryStream() {
-    const tel = state.telemetry;
-    tel.running = false;
-    if (tel.timerId) {
-      clearInterval(tel.timerId);
-      tel.timerId = null;
-    }
-    updateTelemetryControlsUI();
-  }
-
-  async function resetTelemetryStream() {
-    const wasRunning = state.telemetry.running;
-    pauseTelemetryStream();
-    state.telemetry.queue = [];
-    state.telemetry.cursor = 0;
-    state.telemetry.windowReadings = [];
-    state.telemetry.alerts = [];
-    state.telemetry.tickCounter = 0;
-    state.telemetry.alertTotal = 0;
-    renderTelemetryView(true);
-    if (wasRunning) {
-      await startTelemetryStream();
-    }
-  }
-
-  function updateTelemetryControlsUI() {
-    const tel = state.telemetry;
-    document.getElementById("telemetryToggleLabel").textContent = tel.running ? "Jeda Monitoring" : "Mulai Monitoring";
-    document.getElementById("telemetryLiveDot").classList.toggle("running", tel.running);
-    const badge = document.getElementById("telemetryStatusBadge");
-    badge.className = `status-badge ${tel.running ? "safe" : "neutral"}`;
-    badge.textContent = tel.running ? "Monitoring Aktif" : "Siaga (Dijeda)";
-  }
-
-  async function stepTelemetryTick() {
-    const tel = state.telemetry;
-    if (!tel.running) return;
-    if (tel.cursor >= tel.queue.length) {
-      try {
-        await fetchTelemetryBatch();
-      } catch (err) {
-        pauseTelemetryStream();
-        showToast(err.message, true);
-        return;
-      }
-    }
-
-    const next = tel.queue[tel.cursor];
-    tel.cursor += 1;
-    if (!next) return;
-
-    tel.tickCounter += 1;
-    const item = { ...next, tickNum: tel.tickCounter };
-    tel.windowReadings.push(item);
-    if (tel.windowReadings.length > 25) {
-      tel.windowReadings.shift();
-    }
-
-    if (item.prediction === 0) {
-      tel.alertTotal += 1;
-      tel.alerts.unshift(item);
-      if (tel.alerts.length > 12) {
-        tel.alerts.pop();
-      }
-    }
-
-    renderTelemetryView(false);
-  }
-
-  function renderTelemetryView(animateLine = false) {
-    const tel = state.telemetry;
-    const latest = tel.windowReadings[tel.windowReadings.length - 1] || null;
-    const threshold = Number(document.getElementById("thresholdSlider")?.value || 0.5);
-
-    if (!latest) {
-      document.getElementById("telemetryLiveState").textContent = "Siaga";
-      document.getElementById("telemetryLiveState").className = "kpi-value";
-      document.getElementById("telemetryLatestRow").textContent = "Klik Mulai Monitoring untuk memulai aliran sensor";
-      document.getElementById("telemetryLatestProb").textContent = "—";
-      document.getElementById("telemetryWindowAvg").textContent = "—";
-      document.getElementById("telemetryAlertCount").textContent = "0";
-      document.getElementById("telemetrySensorsGrid").innerHTML = `<p class="empty-note">Klik Mulai Monitoring untuk melihat pembacaan sensor.</p>`;
-      document.getElementById("telemetryAlertLog").innerHTML = `<p class="empty-note">Belum ada insiden kontaminasi tercatat.</p>`;
-    } else {
-      const isSafe = latest.prediction === 1;
-      const stateEl = document.getElementById("telemetryLiveState");
-      stateEl.className = `kpi-value ${isSafe ? "text-safe" : "text-unsafe"}`;
-      stateEl.textContent = isSafe ? "NORMAL (AMAN)" : "BAHAYA (TIDAK AMAN)";
-      document.getElementById("telemetryLatestRow").textContent = `Tick #${latest.tickNum} · Baris Dataset #${latest.dataset_row}`;
-      document.getElementById("telemetryLatestProb").textContent = `${(latest.prob_safe * 100).toFixed(1)}%`;
-
-      const avgProb = tel.windowReadings.reduce((s, r) => s + r.prob_safe, 0) / tel.windowReadings.length;
-      document.getElementById("telemetryWindowAvg").textContent = `${(avgProb * 100).toFixed(1)}%`;
-      document.getElementById("telemetryAlertCount").textContent = String(tel.alertTotal);
-
-      document.getElementById("telemetrySensorsGrid").innerHTML = latest.key_sensors
-        .map(
-          (s) => `
-          <div class="sensor-card${s.exceeded ? " exceeded" : ""}">
-            <div class="sensor-card-head">
-              <strong>${s.label}</strong>
-              <span>${s.exceeded ? "Melebihi Batas" : "Normal"}</span>
+            <div class="variable-badges">
+              <span class="variable-role-badge${item.isTarget ? " target" : ""}">${item.categoryLabel}</span>
             </div>
-            <div class="sensor-card-val">${s.value} <small style="font-size:11px;font-weight:500">${s.unit}</small></div>
-            <div class="sensor-card-guide">Baku Mutu: ${s.guideline} ${s.unit}</div>
           </div>
-        `
-        )
-        .join("");
-
-      const alertBox = document.getElementById("telemetryAlertLog");
-      if (!tel.alerts.length) {
-        alertBox.innerHTML = `<p class="empty-note text-safe">Aliran air stabil, belum ada alarm kontaminasi.</p>`;
-      } else {
-        alertBox.innerHTML = tel.alerts
-          .map((al, idx) => {
-            const topEx = al.top_exceedances?.[0];
-            const desc = topEx
-              ? `${topEx.label}: ${topEx.value} ${topEx.unit} (batas ${topEx.guideline})`
-              : `${al.exceed_count} parameter melampaui batas`;
-            return `
-              <div class="alert-log-item">
-                <div class="alert-log-info">
-                  <strong>Tick #${al.tickNum} — P(Aman) ${(al.prob_safe * 100).toFixed(1)}%</strong>
-                  <span>Baris #${al.dataset_row} · ${desc}</span>
-                </div>
-                <button class="btn btn-outline btn-sm" type="button" data-alert-treat-idx="${idx}">Optimasi</button>
+          <p class="variable-desc">${item.summary}</p>
+          <div class="variable-impact">
+            <strong>${item.isTarget ? "Peran di BPNN:" : "Dampak & Urgensi:"}</strong> ${item.impact}
+          </div>
+          <div class="variable-specs-grid">
+            ${item.specs
+              .map(
+                (sp) => `
+              <div class="variable-spec-item">
+                <span>${sp.k}</span>
+                <strong>${sp.v}</strong>
               </div>
-            `;
-          })
-          .join("");
-
-        alertBox.querySelectorAll("[data-alert-treat-idx]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            const al = tel.alerts[Number(btn.dataset.alertTreatIdx)];
-            if (!al) return;
-            pauseTelemetryStream();
-            state.treatment.sourceFeatures = { ...al.features };
-            switchView("treatment");
-            runTreatmentOptimization(false);
-          });
-        });
-      }
-    }
-
-    const host = document.getElementById("telemetryLineChart");
-    if (host && window.HydroCharts) {
-      window.HydroCharts.renderTelemetryLineChart(host, {
-        readings: tel.windowReadings,
-        threshold,
-        height: 265,
-        animate: animateLine,
-      });
-    }
+            `
+              )
+              .join("")}
+          </div>
+        </article>
+      `
+      )
+      .join("");
   }
 
   // =========================================================================
   // BOOTSTRAP
   // =========================================================================
   async function init() {
-    initReadyPromise = new Promise((resolve) => {
-      resolveInitReady = resolve;
-    });
     initSidebarAndNav();
-    initLiveTelemetry();
 
     try {
       let hasApi = false;
@@ -2255,10 +2035,10 @@
       renderOverviewStatic();
       renderOverviewCharts();
       initPredictView();
-      initTreatmentAdvisor();
       renderExperimentsStatic();
       initThresholdAnalysis();
       renderDatasetView();
+      initVariablesView();
       renderMethodologyView();
 
       if (!state.staticMode) {
@@ -2267,10 +2047,6 @@
       }
     } catch (err) {
       showToast(err.message || "Gagal menginisialisasi dashboard.", true);
-    } finally {
-      if (resolveInitReady) {
-        resolveInitReady();
-      }
     }
   }
 

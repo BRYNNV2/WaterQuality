@@ -90,6 +90,7 @@ def get_eda_analytics() -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+# [ALGORITMA BPNN] Endpoint evaluasi sensitivitas threshold (Precision/Recall/F1) pada output BPNN
 @app.get("/api/threshold-analysis")
 def get_threshold_analysis() -> dict[str, Any]:
     try:
@@ -98,6 +99,7 @@ def get_threshold_analysis() -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+# [ALGORITMA BPNN] Endpoint klasifikasi 1 sampel air dengan model BPNN
 @app.post("/api/predict")
 def predict_single(req: PredictRequest) -> dict[str, Any]:
     try:
@@ -106,6 +108,7 @@ def predict_single(req: PredictRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+# [ALGORITMA BPNN] Endpoint klasifikasi massal file CSV dengan model BPNN
 @app.post("/api/predict-batch")
 async def predict_batch(
     file: UploadFile = File(...),
@@ -118,6 +121,7 @@ async def predict_batch(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+# [ALGORITMA BPNN + OPTIMASI] Endpoint Treatment Advisor (Counterfactual) berbasis BPNN
 @app.post("/api/recommend-treatment")
 def recommend_treatment(req: TreatmentRequest) -> dict[str, Any]:
     try:
@@ -126,6 +130,7 @@ def recommend_treatment(req: TreatmentRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+# [ALGORITMA BPNN] Endpoint aliran monitoring sensor real-time (Live Telemetry) berbasis BPNN
 @app.get("/api/telemetry-stream")
 def get_telemetry_stream(
     count: int = 40,

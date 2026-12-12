@@ -32,7 +32,8 @@
       "min": 0.0,
       "max": 5.05,
       "mean": 0.665681,
-      "median": 0.07
+      "median": 0.07,
+      "kaggle_guideline": 2.8
     },
     {
       "name": "ammonia",
@@ -43,7 +44,8 @@
       "min": 0.0,
       "max": 29.84,
       "mean": 14.296141,
-      "median": 14.15
+      "median": 14.15,
+      "kaggle_guideline": 32.5
     },
     {
       "name": "arsenic",
@@ -54,7 +56,8 @@
       "min": 0.0,
       "max": 1.05,
       "mean": 0.161008,
-      "median": 0.05
+      "median": 0.05,
+      "kaggle_guideline": 0.01
     },
     {
       "name": "barium",
@@ -65,7 +68,8 @@
       "min": 0.0,
       "max": 4.94,
       "mean": 1.566062,
-      "median": 1.19
+      "median": 1.19,
+      "kaggle_guideline": 2.0
     },
     {
       "name": "cadmium",
@@ -76,7 +80,8 @@
       "min": 0.0,
       "max": 0.13,
       "mean": 0.042744,
-      "median": 0.04
+      "median": 0.04,
+      "kaggle_guideline": 0.005
     },
     {
       "name": "chloramine",
@@ -87,7 +92,8 @@
       "min": 0.0,
       "max": 8.68,
       "mean": 2.176069,
-      "median": 0.53
+      "median": 0.53,
+      "kaggle_guideline": 4.0
     },
     {
       "name": "chromium",
@@ -98,7 +104,8 @@
       "min": 0.0,
       "max": 0.9,
       "mean": 0.247029,
-      "median": 0.09
+      "median": 0.09,
+      "kaggle_guideline": 0.1
     },
     {
       "name": "copper",
@@ -109,7 +116,8 @@
       "min": 0.0,
       "max": 2.0,
       "mean": 0.806018,
-      "median": 0.75
+      "median": 0.75,
+      "kaggle_guideline": 1.3
     },
     {
       "name": "flouride",
@@ -120,7 +128,8 @@
       "min": 0.0,
       "max": 1.5,
       "mean": 0.771726,
-      "median": 0.77
+      "median": 0.77,
+      "kaggle_guideline": 1.5
     },
     {
       "name": "bacteria",
@@ -131,7 +140,8 @@
       "min": 0.0,
       "max": 1.0,
       "mean": 0.3195,
-      "median": 0.22
+      "median": 0.22,
+      "kaggle_guideline": 0.0
     },
     {
       "name": "viruses",
@@ -142,7 +152,8 @@
       "min": 0.0,
       "max": 1.0,
       "mean": 0.328229,
-      "median": 0.008
+      "median": 0.008,
+      "kaggle_guideline": 0.0
     },
     {
       "name": "lead",
@@ -153,7 +164,8 @@
       "min": 0.0,
       "max": 0.2,
       "mean": 0.099479,
-      "median": 0.102
+      "median": 0.102,
+      "kaggle_guideline": 0.015
     },
     {
       "name": "nitrates",
@@ -164,7 +176,8 @@
       "min": 0.0,
       "max": 19.83,
       "mean": 9.816521,
-      "median": 9.925
+      "median": 9.925,
+      "kaggle_guideline": 10.0
     },
     {
       "name": "nitrites",
@@ -175,7 +188,8 @@
       "min": 0.0,
       "max": 2.93,
       "mean": 1.329284,
-      "median": 1.42
+      "median": 1.42,
+      "kaggle_guideline": 1.0
     },
     {
       "name": "mercury",
@@ -186,7 +200,8 @@
       "min": 0.0,
       "max": 0.01,
       "mean": 0.00519,
-      "median": 0.005
+      "median": 0.005,
+      "kaggle_guideline": 0.002
     },
     {
       "name": "perchlorate",
@@ -197,7 +212,8 @@
       "min": 0.0,
       "max": 60.01,
       "mean": 16.463139,
-      "median": 7.74
+      "median": 7.74,
+      "kaggle_guideline": 56.0
     },
     {
       "name": "radium",
@@ -208,7 +224,8 @@
       "min": 0.0,
       "max": 7.99,
       "mean": 2.917437,
-      "median": 2.41
+      "median": 2.41,
+      "kaggle_guideline": 5.0
     },
     {
       "name": "selenium",
@@ -219,7 +236,8 @@
       "min": 0.0,
       "max": 0.1,
       "mean": 0.049691,
-      "median": 0.05
+      "median": 0.05,
+      "kaggle_guideline": 0.5
     },
     {
       "name": "silver",
@@ -230,7 +248,8 @@
       "min": 0.0,
       "max": 0.5,
       "mean": 0.147646,
-      "median": 0.08
+      "median": 0.08,
+      "kaggle_guideline": 0.1
     },
     {
       "name": "uranium",
@@ -241,7 +260,8 @@
       "min": 0.0,
       "max": 0.09,
       "mean": 0.044668,
-      "median": 0.05
+      "median": 0.05,
+      "kaggle_guideline": 0.3
     }
   ],
   "experiments": [
@@ -1549,26 +1569,26 @@
     "aman": {
       "actual_label": 1,
       "features": {
-        "aluminium": 0.98,
-        "ammonia": 20.67,
-        "arsenic": 0.21,
-        "barium": 3.73,
-        "cadmium": 0.01,
-        "chloramine": 4.17,
-        "chromium": 0.71,
-        "copper": 1.56,
-        "flouride": 0.63,
-        "bacteria": 0.45,
-        "viruses": 0.006,
-        "lead": 0.142,
-        "nitrates": 7.12,
-        "nitrites": 1.81,
-        "mercury": 0.007,
-        "perchlorate": 46.58,
-        "radium": 1.77,
-        "selenium": 0.06,
-        "silver": 0.03,
-        "uranium": 0.01
+        "aluminium": 0.01,
+        "ammonia": 10.0,
+        "arsenic": 0.01,
+        "barium": 2.0,
+        "cadmium": 0.0,
+        "chloramine": 2.0,
+        "chromium": 0.0,
+        "copper": 0.09,
+        "flouride": 0.0,
+        "bacteria": 0.0,
+        "viruses": 0.0,
+        "lead": 0.0,
+        "nitrates": 0.0,
+        "nitrites": 0.0,
+        "mercury": 0.0,
+        "perchlorate": 0.0,
+        "radium": 0.0,
+        "selenium": 0.0,
+        "silver": 0.0,
+        "uranium": 0.0
       }
     },
     "tidak_aman": {
