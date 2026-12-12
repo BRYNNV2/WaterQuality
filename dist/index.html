@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=1.3.6">
+  <link rel="stylesheet" href="/static/styles.css?v=1.3.7">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -114,7 +114,7 @@
         <div class="model-chip" id="sidebarModelChip">
           <span class="status-dot"></span>
           <div class="model-chip-text">
-            <span class="chip-title" id="sidebarBestModelName">Model 1 (Baseline)</span>
+            <span class="chip-title" id="sidebarBestModelName">Model 2 (2-Layer + Dropout)</span>
             <span class="chip-sub" id="sidebarEngineText">Memuat engine...</span>
           </div>
         </div>
@@ -159,7 +159,7 @@
                 <span class="kpi-tag">Model Terbaik</span>
               </div>
               <div class="kpi-value mono" data-kpi="accuracy">0.00%</div>
-              <div class="kpi-foot" id="kpiBestArch">Arsitektur 20 → 16 → 1</div>
+              <div class="kpi-foot" id="kpiBestArch">Arsitektur 20 → 32 → 16 → 1</div>
             </article>
 
             <article class="kpi-card">
@@ -879,8 +879,8 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script src="/static/charts.js?v=1.3.6"></script>
-  <script src="/static/bpnn-client.js?v=1.3.6"></script>
-  <script src="/static/app.js?v=1.3.6"></script>
+  <script src="/static/charts.js?v=1.3.7"></script>
+  <script src="/static/bpnn-client.js?v=1.3.7"></script>
+  <script src="/static/app.js?v=1.3.7"></script>
 </body>
 </html>

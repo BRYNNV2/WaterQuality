@@ -585,11 +585,18 @@ class WaterQualityBPNNService:
         if not csv_path.exists():
             raise FileNotFoundError(f"Dataset tidak ditemukan: {csv_path}")
 
-        df = pd.read_csv(csv_path)
+        with csv_path.open("r", encoding="utf-8-sig", errors="replace") as f:
+            header_line = f.readline()
+        sep = ";" if header_line.count(";") > header_line.count(",") else ","
+
+        df = pd.read_csv(csv_path, sep=sep, encoding="utf-8-sig")
+        df.columns = [str(c).strip() for c in df.columns]
+        for col in df.select_dtypes(include="object").columns:
+            df[col] = df[col].apply(lambda v: v.strip() if isinstance(v, str) else v)
         for col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce")
         df = df.dropna().copy()
-        df = df[df["ammonia"] >= 0].copy()
+        df = df[(df[self.feature_names] >= 0).all(axis=1)].drop_duplicates().copy()
         for col in self.feature_names:
             df[col] = df[col].astype("float64")
         df["is_safe"] = df["is_safe"].astype("int64")
