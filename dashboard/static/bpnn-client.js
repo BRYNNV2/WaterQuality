@@ -48,14 +48,16 @@
   // 1) Normalisasi StandardScaler -> 2) Perkalian matriks Dense (W*x + b) -> 3) BatchNormalization -> 4) Aktivasi ReLU/Sigmoid
   function predictProbaMatrix(rows) {
     if (!_portable) throw new Error("Model portabel belum dimuat.");
-    const mean = _portable.scaler_mean;
+    const mean = _portable.scaler_mean || [];
+    const minArr = _portable.scaler_min || [];
     const scale = _portable.scaler_scale;
+    const isMinMax = _portable.scaler_type === "minmax";
     const nFeat = _featureNames.length;
 
     let current = rows.map((row) => {
       const scaled = new Array(nFeat);
       for (let j = 0; j < nFeat; j++) {
-        scaled[j] = (row[j] - mean[j]) / scale[j];
+        scaled[j] = isMinMax ? row[j] * scale[j] + minArr[j] : (row[j] - mean[j]) / scale[j];
       }
       return scaled;
     });

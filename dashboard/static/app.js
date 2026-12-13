@@ -33,13 +33,13 @@
   const VIEW_TITLES = {
     overview: "Ringkasan Model & Dataset",
     predict: "Klasifikasi Kelayakan Air Interaktif",
-    experiments: "Perbandingan 4 Eksperimen BPNN",
+    experiments: "Perbandingan 5 Eksperimen BPNN (RMSprop)",
     dataset: "Data, Referensi Baku Mutu & Galeri",
     variables: "Penjelasan 21 Variabel Dataset Kualitas Air",
     methodology: "Metodologi BPNN & Verifikasi Model",
   };
 
-  const SERIES_COLORS = ["#0F6B73", "#3B5B8C", "#C97A1B", "#B94A3E"];
+  const SERIES_COLORS = ["#0F6B73", "#3B5B8C", "#C97A1B", "#B94A3E", "#6B4E8C"];
 
   const state = {
     staticMode: false,
@@ -214,18 +214,26 @@
       Math.round(v).toLocaleString("id-ID")
     );
 
-    document.getElementById("kpiBestArch").textContent = `Arsitektur ${best.architecture}`;
+    document.getElementById("kpiBestArch").textContent = `Arsitektur ${best.architecture}${best.dropout ? ` (DO ${best.dropout})` : ""}`;
     document.getElementById("kpiPrecRec").textContent = `Precision ${(m.precision * 100).toFixed(1)}% · Recall ${(m.recall * 100).toFixed(1)}%`;
     document.getElementById("kpiMacroF1").textContent = `Macro F1 ${(m.macro_f1 * 100).toFixed(2)}%`;
-    document.getElementById("kpiSplitFoot").textContent = `Train ${meta.dataset.split.train} · Val ${meta.dataset.split.validation} · Test ${meta.dataset.split.test}`;
-    document.getElementById("historySubtitle").textContent = `${best.name} — ${best.epochs_ran} epoch terlatih (EarlyStopping)`;
+    document.getElementById("kpiSplitFoot").textContent = meta.dataset.split_ratios
+      ? `Split ${meta.dataset.split_ratios}`
+      : `Train ${meta.dataset.split.train} · Val ${meta.dataset.split.validation} · Test ${meta.dataset.split.test}`;
+    document.getElementById("historySubtitle").textContent = best.history
+      ? `${best.name} — ${best.epochs_ran} epoch terlatih (EarlyStopping)`
+      : `5 Skenario BPNN (${best.optimizer} · Konvergensi Terbaik Epoch ${best.epochs_ran})`;
 
     const splitPills = document.getElementById("overviewSplitPills");
     const split = meta.dataset.split;
+    const totalClean = Math.max(1, meta.dataset.clean_rows);
+    const pctTrain = Math.round((split.train / totalClean) * 100);
+    const pctVal = Math.round((split.validation / totalClean) * 100);
+    const pctTest = Math.round((split.test / totalClean) * 100);
     splitPills.innerHTML = `
-      <div class="split-pill"><strong>${split.train.toLocaleString("id-ID")}</strong><span>Train (70%)</span></div>
-      <div class="split-pill"><strong>${split.validation.toLocaleString("id-ID")}</strong><span>Val (15%)</span></div>
-      <div class="split-pill"><strong>${split.test.toLocaleString("id-ID")}</strong><span>Test (15%)</span></div>
+      <div class="split-pill"><strong>${split.train.toLocaleString("id-ID")}</strong><span>Train (${pctTrain}%)</span></div>
+      <div class="split-pill"><strong>${split.validation.toLocaleString("id-ID")}</strong><span>Val (${pctVal}%)</span></div>
+      <div class="split-pill"><strong>${split.test.toLocaleString("id-ID")}</strong><span>Test (${pctTest}%)</span></div>
     `;
 
     renderArchitectureDiagram();
@@ -242,12 +250,13 @@
 
   function renderArchitectureDiagram() {
     const best = state.metadata.best_model;
+    const scalerLabel = state.metadata.dataset.scaler_type || "MinMaxScaler (0–1)";
     const layers = [
-      { label: "Input Layer", units: 20, sub: "StandardScaler" },
+      { label: "Input Layer", units: 20, sub: scalerLabel },
       ...best.hidden_units.map((u, idx) => ({
         label: `Hidden ${idx + 1}`,
         units: u,
-        sub: best.activation_hidden,
+        sub: best.dropout ? `${best.activation_hidden} · DO ${best.dropout}` : best.activation_hidden,
       })),
       { label: "Output Layer", units: 1, sub: best.activation_output },
     ];
@@ -321,8 +330,28 @@
 
   function renderOverviewHistoryChart() {
     const host = document.getElementById("overviewHistoryChart");
-    if (!host || !window.HydroCharts) return;
-    const hist = state.metadata.best_model.history;
+    if (!host) return;
+    const best = state.metadata.best_model;
+    const hist = best.history;
+    const metricTabs = document.getElementById("historyMetricTabs");
+
+    if (!hist || !hist[state.historyMetric]) {
+      if (metricTabs) metricTabs.style.display = "none";
+      if (best.training_figure) {
+        const figIdx = (state.metadata.figures || []).findIndex((f) => f.url === best.training_figure);
+        host.innerHTML = `<img src="${best.training_figure}" alt="Kurva Pelatihan 5 Model BPNN (RMSprop)" style="width:100%;height:100%;object-fit:contain;border-radius:8px;cursor:zoom-in" id="overviewTrainFigImg">`;
+        const imgEl = document.getElementById("overviewTrainFigImg");
+        if (imgEl && figIdx >= 0) {
+          imgEl.addEventListener("click", () => openLightbox(figIdx));
+        }
+      } else {
+        host.innerHTML = `<p class="empty-note">Riwayat kurva per epoch tidak tersedia.</p>`;
+      }
+      return;
+    }
+
+    if (metricTabs) metricTabs.style.display = "";
+    if (!window.HydroCharts) return;
     const metric = state.historyMetric;
     const trainData = hist[metric];
     const valData = hist[`val_${metric}`];
@@ -362,7 +391,11 @@
   function renderOverviewDistributionChart() {
     const host = document.getElementById("overviewDistributionChart");
     if (!host || !window.HydroCharts) return;
-    const dist = state.metadata.dataset.class_distribution;
+    const ds = state.metadata.dataset;
+    const dist = ds.class_distribution;
+    const cleanTotal = Math.max(1, ds.clean_rows);
+    const pctSafe = ((dist["1_aman"] / cleanTotal) * 100).toFixed(2).replace(".", ",");
+    const pctUnsafe = ((dist["0_tidak_aman"] / cleanTotal) * 100).toFixed(2).replace(".", ",");
 
     window.HydroCharts.renderDonutChart(host, {
       centerLabel: "Data Bersih",
@@ -1208,7 +1241,7 @@
             <td class="num">${(e.metrics.recall * 100).toFixed(2)}%</td>
             <td class="num"><strong>${(e.metrics.f1_score * 100).toFixed(2)}%</strong></td>
             <td class="num">${e.metrics.roc_auc.toFixed(4)}</td>
-            <td class="num">${e.duration_sec}s</td>
+            <td class="num">${e.duration_sec != null ? `${e.duration_sec}s` : "—"}</td>
           </tr>
         `;
       })
@@ -1282,7 +1315,7 @@
       <div class="spec-box"><span>Precision (Aman)</span><strong class="mono">${(exp.metrics.precision * 100).toFixed(2)}%</strong></div>
       <div class="spec-box"><span>Recall / Sensitivity</span><strong class="mono">${(exp.metrics.recall * 100).toFixed(2)}%</strong></div>
       <div class="spec-box"><span>Specificity (Kelas 0)</span><strong class="mono">${(specificity * 100).toFixed(2)}%</strong></div>
-      <div class="spec-box"><span>ROC-AUC / Best Val Loss</span><strong class="mono">${exp.metrics.roc_auc.toFixed(4)} / ${exp.best_val_loss}</strong></div>
+      <div class="spec-box"><span>ROC-AUC / Epoch Terbaik</span><strong class="mono">${exp.metrics.roc_auc.toFixed(4)} / ${exp.best_val_loss != null ? `Loss ${exp.best_val_loss}` : `Epoch ${exp.epochs_ran}`}</strong></div>
     `;
   }
 
@@ -1316,9 +1349,21 @@
 
   function renderExperimentsRocChart() {
     const host = document.getElementById("experimentsRocChart");
-    if (!host || !window.HydroCharts) return;
+    if (!host) return;
     const exps = state.metadata.experiments;
+    const hasAllRocCurves = exps.every((e) => e.roc_curve && Array.isArray(e.roc_curve.fpr) && e.roc_curve.fpr.length);
 
+    if (!hasAllRocCurves && state.metadata.best_model.roc_figure) {
+      const figIdx = (state.metadata.figures || []).findIndex((f) => f.url === state.metadata.best_model.roc_figure);
+      host.innerHTML = `<img src="${state.metadata.best_model.roc_figure}" alt="Perbandingan Kurva ROC 5 Model BPNN" style="width:100%;height:100%;object-fit:contain;border-radius:8px;cursor:zoom-in" id="expRocFigImg">`;
+      const imgEl = document.getElementById("expRocFigImg");
+      if (imgEl && figIdx >= 0) {
+        imgEl.addEventListener("click", () => openLightbox(figIdx));
+      }
+      return;
+    }
+
+    if (!window.HydroCharts) return;
     const series = exps.map((e, idx) => ({
       label: `${e.name} (AUC ${e.metrics.roc_auc.toFixed(4)})`,
       color: SERIES_COLORS[idx % SERIES_COLORS.length],
@@ -1514,6 +1559,13 @@
   // =========================================================================
   function renderDatasetView() {
     const ds = state.metadata.dataset;
+    const totalDrop = (ds.dropped_num_error_rows || 0) + (ds.dropped_negative_ammonia_rows || 0);
+    const dropDesc = ds.dropped_negative_ammonia_rows
+      ? `${ds.dropped_num_error_rows} baris #NUM! &amp; ${ds.dropped_negative_ammonia_rows} ammonia negatif`
+      : `${ds.dropped_num_error_rows} baris #NUM!/NaN dihapus`;
+    const splitLabel = ds.split_ratios ? ds.split_ratios.replaceAll("%", "") : "70 / 15 / 15";
+    const scaleLabel = ds.scaler_type || "StandardScaler";
+    const imbLabel = ds.resampling || "Class Weight";
     document.getElementById("preprocessingPipelineSteps").innerHTML = `
       <div class="pipe-step">
         <div class="pipe-step-num">01 · DATA MENTAH</div>
@@ -1522,8 +1574,8 @@
       </div>
       <div class="pipe-step">
         <div class="pipe-step-num">02 · DATA CLEANING</div>
-        <div class="pipe-step-val">-${ds.dropped_num_error_rows + ds.dropped_negative_ammonia_rows}</div>
-        <div class="pipe-step-desc">${ds.dropped_num_error_rows} baris #NUM! &amp; ${ds.dropped_negative_ammonia_rows} ammonia negatif</div>
+        <div class="pipe-step-val">-${totalDrop}</div>
+        <div class="pipe-step-desc">${dropDesc}</div>
       </div>
       <div class="pipe-step">
         <div class="pipe-step-num">03 · DATA BERSIH</div>
@@ -1532,13 +1584,13 @@
       </div>
       <div class="pipe-step">
         <div class="pipe-step-num">04 · STRATIFIED SPLIT</div>
-        <div class="pipe-step-val">70 / 15 / 15</div>
+        <div class="pipe-step-val">${splitLabel}</div>
         <div class="pipe-step-desc">${ds.split.train} / ${ds.split.validation} / ${ds.split.test} baris</div>
       </div>
       <div class="pipe-step">
-        <div class="pipe-step-num">05 · SCALING &amp; WEIGHT</div>
-        <div class="pipe-step-val">1 : 7,78</div>
-        <div class="pipe-step-desc">StandardScaler + Class Weight (0.56 vs 4.39)</div>
+        <div class="pipe-step-num">05 · SCALING &amp; IMBALANCE</div>
+        <div class="pipe-step-val">${ds.resampling ? "SMOTETomek" : "1 : 7,78"}</div>
+        <div class="pipe-step-desc">${scaleLabel} + ${imbLabel}</div>
       </div>
     `;
 
@@ -1890,7 +1942,11 @@
 
     const query = (document.getElementById("varSearchInput")?.value || "").trim().toLowerCase();
     const cat = state.activeVarCategory || "all";
-    const dist = state.metadata.dataset.class_distribution;
+    const ds = state.metadata.dataset;
+    const dist = ds.class_distribution;
+    const cleanTotal = Math.max(1, ds.clean_rows);
+    const pctSafe = ((dist["1_aman"] / cleanTotal) * 100).toFixed(2).replace(".", ",");
+    const pctUnsafe = ((dist["0_tidak_aman"] / cleanTotal) * 100).toFixed(2).replace(".", ",");
 
     const allVars = [
       ...state.metadata.features.map((f, idx) => {
@@ -1927,8 +1983,8 @@
         impact: VARIABLE_GLOSSARY.is_safe.impact,
         specs: [
           { k: "Tipe Data", v: "Integer Biner (0 / 1)" },
-          { k: "Kelas 1 (Aman)", v: `${dist["1_aman"].toLocaleString("id-ID")} sampel (11,39%)` },
-          { k: "Kelas 0 (Tidak Aman)", v: `${dist["0_tidak_aman"].toLocaleString("id-ID")} sampel (88,61%)` },
+          { k: "Kelas 1 (Aman)", v: `${dist["1_aman"].toLocaleString("id-ID")} sampel (${pctSafe}%)` },
+          { k: "Kelas 0 (Tidak Aman)", v: `${dist["0_tidak_aman"].toLocaleString("id-ID")} sampel (${pctUnsafe}%)` },
           { k: "Aktivasi & Loss BPNN", v: "Sigmoid · Binary Cross-Entropy" },
         ],
       },

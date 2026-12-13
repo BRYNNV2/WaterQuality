@@ -75,7 +75,15 @@ class WaterQualityBPNNService:
         self.feature_meta_map: dict[str, dict[str, Any]] = {f["name"]: f for f in self.features_meta}
         self.medians = np.array([self.feature_meta_map[name]["median"] for name in self.feature_names], dtype=np.float64)
 
-        self.scaler_mean = np.array(self.portable["scaler_mean"], dtype=np.float64)
+        self.scaler_type: str = str(self.portable.get("scaler_type", "standard"))
+        self.scaler_min = (
+            np.array(self.portable["scaler_min"], dtype=np.float64)
+            if "scaler_min" in self.portable
+            else np.zeros(len(self.feature_names), dtype=np.float64)
+        )
+        self.scaler_mean = np.array(
+            self.portable.get("scaler_mean", np.zeros(len(self.feature_names))), dtype=np.float64
+        )
         self.scaler_scale = np.array(self.portable["scaler_scale"], dtype=np.float64)
 
         self.keras_model: Any = None
@@ -109,7 +117,11 @@ class WaterQualityBPNNService:
     # StandardScaler -> Dense (out @ kernel + bias) -> BatchNormalization -> Aktivasi ReLU/Sigmoid -> P(Aman)
     def predict_proba_portable(self, x_raw: np.ndarray) -> np.ndarray:
         """Menjalankan forward pass BPNN murni dengan NumPy dari bobot JSON portabel."""
-        out = (np.asarray(x_raw, dtype=np.float64) - self.scaler_mean) / self.scaler_scale
+        arr = np.asarray(x_raw, dtype=np.float64)
+        if self.scaler_type == "minmax":
+            out = arr * self.scaler_scale + self.scaler_min
+        else:
+            out = (arr - self.scaler_mean) / self.scaler_scale
         for layer in self.portable["layers"]:
             ltype = layer["type"]
             if ltype == "Dense":
@@ -568,6 +580,10 @@ class WaterQualityBPNNService:
             "06_confusion_matrices.png": ("Confusion Matrix 4 Model", "Perbandingan TP, TN, FP, dan FN pada Test Set untuk keempat arsitektur BPNN."),
             "07_roc_curves_comparison.png": ("Perbandingan Kurva ROC", "Kurva Receiver Operating Characteristic beserta skor AUC seluruh eksperimen."),
             "08_model_metrics_comparison.png": ("Perbandingan Metrik Evaluasi", "Ringkasan Accuracy, Precision, Recall, F1-Score, dan ROC-AUC antar model."),
+            "arsitektur_bpnn_waterquality.png": ("Arsitektur BPNN Acuan (20 → 32 → DO 0,2 → 1)", "Diagram topologi model terbaik menggunakan MinMaxScaler (0–1), aktivasi ReLU/Sigmoid, RMSprop, dan SMOTETomek."),
+            "confusion_matrix_5_model_rmsprop.png": ("Confusion Matrix 5 Model BPNN (RMSprop)", "Perbandingan TN, FP, FN, dan TP pada Test Set (1.600 sampel) untuk seluruh 5 skenario arsitektur."),
+            "kurva_roc_5_model_rmsprop.png": ("Perbandingan Kurva ROC — 5 Model RMSprop", "Kurva Receiver Operating Characteristic beserta skor AUC ke-5 skenario BPNN."),
+            "kurva_training_5_model_rmsprop.png": ("Kurva Pelatihan 5 Model BPNN (RMSprop)", "Perkembangan Validation Loss dan Validation Accuracy per epoch hingga konvergensi terbaik."),
         }
         items: list[dict[str, str]] = []
         if self.figures_dir.exists():
@@ -596,7 +612,8 @@ class WaterQualityBPNNService:
         for col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce")
         df = df.dropna().copy()
-        df = df[(df[self.feature_names] >= 0).all(axis=1)].drop_duplicates().copy()
+        if self.metadata.get("dataset", {}).get("drop_negative_ammonia", True):
+            df = df[(df[self.feature_names] >= 0).all(axis=1)].drop_duplicates().copy()
         for col in self.feature_names:
             df[col] = df[col].astype("float64")
         df["is_safe"] = df["is_safe"].astype("int64")
@@ -694,8 +711,11 @@ class WaterQualityBPNNService:
         x_all = df[self.feature_names].values
         y_all = df["is_safe"].values
 
-        _, x_temp, _, y_temp = train_test_split(x_all, y_all, test_size=0.30, stratify=y_all, random_state=42)
-        _, x_test, _, y_test = train_test_split(x_temp, y_temp, test_size=0.50, stratify=y_temp, random_state=42)
+        if self.metadata.get("dataset", {}).get("split", {}).get("test") == 1600:
+            _, x_test, _, y_test = train_test_split(x_all, y_all, test_size=0.20, stratify=y_all, random_state=42)
+        else:
+            _, x_temp, _, y_temp = train_test_split(x_all, y_all, test_size=0.30, stratify=y_all, random_state=42)
+            _, x_test, _, y_test = train_test_split(x_temp, y_temp, test_size=0.50, stratify=y_temp, random_state=42)
 
         probs = self.predict_proba_matrix(x_test)
         thresholds = [round(0.10 + 0.05 * i, 2) for i in range(17)]
@@ -740,8 +760,11 @@ class WaterQualityBPNNService:
 
         x_all = df[self.feature_names].values
         y_all = df["is_safe"].values
-        _, x_temp, _, y_temp = train_test_split(x_all, y_all, test_size=0.30, stratify=y_all, random_state=42)
-        _, x_test, _, y_test = train_test_split(x_temp, y_temp, test_size=0.50, stratify=y_temp, random_state=42)
+        if self.metadata.get("dataset", {}).get("split", {}).get("test") == 1600:
+            _, x_test, _, y_test = train_test_split(x_all, y_all, test_size=0.20, stratify=y_all, random_state=42)
+        else:
+            _, x_temp, _, y_temp = train_test_split(x_all, y_all, test_size=0.30, stratify=y_all, random_state=42)
+            _, x_test, _, y_test = train_test_split(x_temp, y_temp, test_size=0.50, stratify=y_temp, random_state=42)
 
         probs = self.predict_proba_matrix(x_test)
         safe_probs = probs[y_test == 1]
