@@ -96,7 +96,7 @@ class WaterQualityBPNNService:
         self._safe_means_map: dict[str, float] | None = None
         self._score_dist_cache: dict[str, Any] | None = None
 
-        # [ALGORITMA BPNN] Memuat model BPNN terlatih (.keras) dan StandardScaler (.pkl) hasil training Colab
+        # [ALGORITMA BPNN] Memuat model BPNN terlatih (.keras) dan MinMaxScaler (.pkl) hasil training Colab
         if keras_path.exists() and scaler_path.exists():
             try:
                 import joblib
@@ -114,7 +114,7 @@ class WaterQualityBPNNService:
             self.fallback_reason = "File best_bpnn_model.keras atau scaler.pkl tidak ditemukan."
 
     # [ALGORITMA BPNN] Inti Forward Propagation BPNN (NumPy murni dari bobot hasil Backpropagation):
-    # StandardScaler -> Dense (out @ kernel + bias) -> BatchNormalization -> Aktivasi ReLU/Sigmoid -> P(Aman)
+    # MinMaxScaler (0–1) -> Dense (out @ kernel + bias) -> BatchNormalization -> Aktivasi ReLU/Sigmoid -> P(Aman)
     def predict_proba_portable(self, x_raw: np.ndarray) -> np.ndarray:
         """Menjalankan forward pass BPNN murni dengan NumPy dari bobot JSON portabel."""
         arr = np.asarray(x_raw, dtype=np.float64)
@@ -572,14 +572,6 @@ class WaterQualityBPNNService:
     def get_figures_catalog(self) -> list[dict[str, str]]:
         """Mengembalikan daftar grafik PNG hasil ekspor Google Colab beserta keterangannya."""
         captions = {
-            "01_distribusi_kelas.png": ("Distribusi Kelas Target", "Proporsi data Tidak Aman (88,61%) vs Aman (11,39%) yang memicu strategi Stratified Split dan Class Weight."),
-            "02_distribusi_fitur.png": ("Distribusi 20 Fitur Numerik", "Histogram & kurva KDE seluruh parameter kimia, mikrobiologi, dan radiologis."),
-            "03_korelasi_heatmap.png": ("Heatmap Korelasi Pearson", "Korelasi linear antar 20 fitur kualitas air dan variabel target is_safe."),
-            "04_boxplot_outlier.png": ("Analisis Outlier 20 Fitur", "Sebaran kuartil dan nilai ekstrem tinggi yang dipertahankan sebagai sinyal pencemaran nyata."),
-            "05_training_curves_all_models.png": ("Kurva Pelatihan 4 Model BPNN", "Perbandingan Training vs Validation Loss dan Accuracy untuk seluruh skenario eksperimen."),
-            "06_confusion_matrices.png": ("Confusion Matrix 4 Model", "Perbandingan TP, TN, FP, dan FN pada Test Set untuk keempat arsitektur BPNN."),
-            "07_roc_curves_comparison.png": ("Perbandingan Kurva ROC", "Kurva Receiver Operating Characteristic beserta skor AUC seluruh eksperimen."),
-            "08_model_metrics_comparison.png": ("Perbandingan Metrik Evaluasi", "Ringkasan Accuracy, Precision, Recall, F1-Score, dan ROC-AUC antar model."),
             "arsitektur_bpnn_waterquality.png": ("Arsitektur BPNN Acuan (20 → 32 → DO 0,2 → 1)", "Diagram topologi model terbaik menggunakan MinMaxScaler (0–1), aktivasi ReLU/Sigmoid, RMSprop, dan SMOTETomek."),
             "confusion_matrix_5_model_rmsprop.png": ("Confusion Matrix 5 Model BPNN (RMSprop)", "Perbandingan TN, FP, FN, dan TP pada Test Set (1.600 sampel) untuk seluruh 5 skenario arsitektur."),
             "kurva_roc_5_model_rmsprop.png": ("Perbandingan Kurva ROC — 5 Model RMSprop", "Kurva Receiver Operating Characteristic beserta skor AUC ke-5 skenario BPNN."),

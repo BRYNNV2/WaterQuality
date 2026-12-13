@@ -1563,9 +1563,9 @@
     const dropDesc = ds.dropped_negative_ammonia_rows
       ? `${ds.dropped_num_error_rows} baris #NUM! &amp; ${ds.dropped_negative_ammonia_rows} ammonia negatif`
       : `${ds.dropped_num_error_rows} baris #NUM!/NaN dihapus`;
-    const splitLabel = ds.split_ratios ? ds.split_ratios.replaceAll("%", "") : "70 / 15 / 15";
-    const scaleLabel = ds.scaler_type || "StandardScaler";
-    const imbLabel = ds.resampling || "Class Weight";
+    const splitLabel = ds.split_ratios ? ds.split_ratios.replaceAll("%", "") : "80 / 20";
+    const scaleLabel = ds.scaler_type || "MinMaxScaler (0–1)";
+    const imbLabel = ds.resampling || "SMOTETomek";
     document.getElementById("preprocessingPipelineSteps").innerHTML = `
       <div class="pipe-step">
         <div class="pipe-step-num">01 · DATA MENTAH</div>

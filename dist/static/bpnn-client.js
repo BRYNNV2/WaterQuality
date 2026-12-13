@@ -45,7 +45,7 @@
   }
 
   // [ALGORITMA BPNN] Inti Forward Propagation BPNN di browser (JavaScript murni dari bobot hasil Backpropagation):
-  // 1) Normalisasi StandardScaler -> 2) Perkalian matriks Dense (W*x + b) -> 3) BatchNormalization -> 4) Aktivasi ReLU/Sigmoid
+  // 1) Normalisasi MinMaxScaler (0–1) -> 2) Perkalian matriks Dense (W*x + b) -> 3) BatchNormalization -> 4) Aktivasi ReLU/Sigmoid
   function predictProbaMatrix(rows) {
     if (!_portable) throw new Error("Model portabel belum dimuat.");
     const mean = _portable.scaler_mean || [];
