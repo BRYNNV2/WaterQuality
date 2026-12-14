@@ -1,4 +1,14 @@
-"""FastAPI server untuk Website Dashboard Klasifikasi Kualitas Air BPNN."""
+"""FastAPI server untuk Website Dashboard Klasifikasi Kualitas Air BPNN.
+
+Peta Endpoint untuk Presentasi (Backend Lokal -> inference.py):
+- GET  /                       : Menyajikan halaman utama dashboard/index.html
+- GET  /api/health             : Cek status server, engine aktif (keras/numpy), & arsitektur terbaik
+- GET  /api/metadata           : Metadata 5 eksperimen BPNN, dataset, daftar layer, & 20 fitur
+- GET  /api/eda-analytics      : Korelasi Pearson tiap fitur terhadap is_safe & distribusi kelas
+- GET  /api/threshold-analysis : Kurva Precision/Recall/F1 pada 1.600 Testing Set (threshold 0,10–0,90)
+- POST /api/predict            : Klasifikasi 1 sampel air (20 fitur + threshold) menggunakan BPNN
+- POST /api/predict-batch      : Klasifikasi massal file CSV (20 fitur) & evaluasi metrik jika ada is_safe
+"""
 
 from __future__ import annotations
 

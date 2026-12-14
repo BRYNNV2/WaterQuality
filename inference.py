@@ -1,4 +1,24 @@
-"""Layanan inferensi BPNN untuk klasifikasi kualitas air."""
+"""Layanan inferensi BPNN untuk klasifikasi kualitas air.
+
+============================================================================
+PETA PRESENTASI ALGORITMA & PERHITUNGAN BPNN (BACKEND PYTHON)
+============================================================================
+- Model Terpilih  : Model Acuan Jurnal (32) — export_dashboard/best_bpnn_model.keras
+- Arsitektur BPNN : Input (20 fitur) -> Hidden Dense (32, ReLU) -> Dropout(0,2) -> Output Dense (1, Sigmoid)
+- Total Parameter : 705 bobot & bias -> (20 x 32 + 32 = 672) + (32 x 1 + 1 = 33)
+- Pelatihan Colab : Backpropagation + RMSprop (lr=0,001), Binary Cross-Entropy,
+                    MinMaxScaler (0–1), SMOTETomek, EarlyStopping (konvergen epoch 179).
+
+Fungsi Utama untuk Presentasi:
+1. _apply_activation()      : Fungsi aktivasi ReLU(z)=max(0,z) & Sigmoid(z)=1/(1+e^-z)
+2. predict_proba_portable() : Normalisasi MinMaxScaler + Forward Pass NumPy murni
+3. predict_proba_matrix()   : Router inferensi (Keras .keras atau fallback NumPy)
+4. predict_single()         : Klasifikasi 1 sampel, logit z, & sensitivitas fitur lokal
+5. predict_batch_csv()      : Klasifikasi massal CSV, Confusion Matrix, & ROC-AUC
+6. get_eda_analytics()      : Korelasi Pearson (r) & distribusi fitur Aman vs Tidak Aman
+7. get_threshold_analysis() : Evaluasi trade-off Precision/Recall/F1 pada Testing Set
+============================================================================
+"""
 
 from __future__ import annotations
 
@@ -37,7 +57,9 @@ TREATMENT_METHODS: dict[str, str] = {
 }
 
 
-# [ALGORITMA BPNN] Fungsi aktivasi neuron (ReLU di hidden layer, Sigmoid di output layer biner)
+# [ALGORITMA BPNN — FUNGSI AKTIVASI]
+# - ReLU (Hidden Layer): max(0, x) -> menahan nilai negatif menjadi 0 untuk mempercepat konvergensi.
+# - Sigmoid (Output Layer): 1 / (1 + e^-x) -> mengubah skor logit menjadi probabilitas P(Aman) di rentang [0, 1].
 def _apply_activation(x: np.ndarray, act_name: str) -> np.ndarray:
     """Menerapkan fungsi aktivasi secara numerik menggunakan NumPy."""
     if act_name == "relu":
@@ -113,8 +135,11 @@ class WaterQualityBPNNService:
         else:
             self.fallback_reason = "File best_bpnn_model.keras atau scaler.pkl tidak ditemukan."
 
-    # [ALGORITMA BPNN] Inti Forward Propagation BPNN (NumPy murni dari bobot hasil Backpropagation):
-    # MinMaxScaler (0–1) -> Dense (out @ kernel + bias) -> BatchNormalization -> Aktivasi ReLU/Sigmoid -> P(Aman)
+    # [ALGORITMA BPNN — FORWARD PROPAGATION PORTABEL (NumPy Murni)]
+    # Digunakan sebagai fallback jika TensorFlow tidak terpasang serta untuk verifikasi konsistensi bobot JSON:
+    # 1) Normalisasi MinMaxScaler (0–1): x_scaled = x * scale_ + min_ (fit khusus data training)
+    # 2) Forward pass tiap layer Dense: z = out @ kernel + bias, lalu aktivasi ReLU / Sigmoid
+    #    (Dropout 0,2 nonaktif saat inferensi; BatchNormalization opsional untuk eksperimen lain)
     def predict_proba_portable(self, x_raw: np.ndarray) -> np.ndarray:
         """Menjalankan forward pass BPNN murni dengan NumPy dari bobot JSON portabel."""
         arr = np.asarray(x_raw, dtype=np.float64)
@@ -139,7 +164,9 @@ class WaterQualityBPNNService:
                 out = _apply_activation(out, layer["activation"])
         return np.clip(out.ravel(), 0.0, 1.0)
 
-    # [ALGORITMA BPNN] Router inferensi utama: menjalankan Keras model.predict() atau fallback Forward Pass NumPy
+    # [ALGORITMA BPNN — ROUTER INFERENSI UTAMA]
+    # Jika engine Keras tersedia: transformasi input memakai scaler.pkl (MinMaxScaler) -> model.predict()
+    # Jika tidak tersedia: jalankan predict_proba_portable() dengan hasil numerik identik (max diff = 0,0).
     def predict_proba_matrix(self, x_raw: np.ndarray) -> np.ndarray:
         """Menjalankan inferensi probabilitas menggunakan engine aktif (Keras atau fallback NumPy)."""
         arr = np.asarray(x_raw, dtype=np.float64)
@@ -168,7 +195,11 @@ class WaterQualityBPNNService:
             values.append(val)
         return np.array([values], dtype=np.float64)
 
-    # [ALGORITMA BPNN] Klasifikasi 1 sampel air menggunakan probabilitas BPNN + analisis sensitivitas fitur lokal
+    # [ALGORITMA BPNN — KLASIFIKASI 1 SAMPEL, LOGIT z, & PERTURBATION SENSITIVITY]
+    # 1) Hitung P(Aman) dari output Sigmoid dan P(Tidak Aman) = 1 - P(Aman)
+    # 2) Keputusan biner: Aman (1) jika P(Aman) >= threshold (default 0,50), selainnya Tidak Aman (0)
+    # 3) Perturbation: ganti tiap fitur ke median dataset -> delta = P_awal - P_median (Top 8 pengaruh lokal)
+    # 4) Logit z = ln(p / (1 - p)) dan persentil posisi sampel dibanding 1.600 sampel Testing Set
     def predict_single(self, features: dict[str, Any], threshold: float = 0.5) -> dict[str, Any]:
         """Memprediksi kelayakan 1 sampel air beserta analisis baku mutu dan dampak fitur lokal."""
         if not (0.05 <= threshold <= 0.95):
@@ -292,7 +323,9 @@ class WaterQualityBPNNService:
             "sample_profile": sample_profile,
         }
 
-    # [ALGORITMA BPNN] Klasifikasi massal (batch CSV) menggunakan BPNN + kurva Sigmoid, ROC-AUC, & Confusion Matrix
+    # [ALGORITMA BPNN — KLASIFIKASI MASSAL CSV & METRIK EVALUASI]
+    # Membersihkan CSV (baris kosong/#NUM!/negatif) -> inferensi batch BPNN -> hitung metrik jika ada kolom is_safe:
+    # Confusion Matrix [TN, FP; FN, TP], Accuracy, Precision, Recall, F1-Score, & ROC-AUC.
     def predict_batch_csv(self, csv_bytes: bytes, threshold: float = 0.5) -> dict[str, Any]:
         """Memproses file CSV batch dan mengembalikan ringkasan, preview tabel, serta CSV hasil."""
         if not (0.05 <= threshold <= 0.95):
@@ -470,7 +503,7 @@ class WaterQualityBPNNService:
         exceed_stats.sort(key=lambda item: (item["pct"], item["count"]), reverse=True)
         top_exceedances = exceed_stats[:8]
 
-        preview_cols = self.feature_names[:5] + ["predicted_prob_safe", "predicted_is_safe", "predicted_label"]
+        preview_cols = list(self.feature_names) + ["predicted_prob_safe", "predicted_is_safe", "predicted_label"]
         if "is_safe" in valid_df.columns:
             preview_cols.append("is_safe")
 
@@ -624,6 +657,9 @@ class WaterQualityBPNNService:
             self._safe_means_map = {name: float(self.medians[i]) for i, name in enumerate(self.feature_names)}
         return self._safe_means_map
 
+    # [ANALISIS STATISTIK DATASET — KORELASI PEARSON & DISTRIBUSI KELAS]
+    # Menghitung koefisien korelasi Pearson (r) tiap 20 fitur terhadap label biner is_safe (0/1)
+    # serta histogram distribusi persentase kelas Aman vs Tidak Aman pada data bersih (7.996 sampel).
     def get_eda_analytics(self) -> dict[str, Any]:
         """Menghitung korelasi fitur terhadap is_safe serta distribusi Aman vs Tidak Aman per fitur."""
         if self._eda_cache is not None:
@@ -694,6 +730,9 @@ class WaterQualityBPNNService:
         }
         return self._eda_cache
 
+    # [EVALUASI TRADE-OFF THRESHOLD PADA TESTING SET]
+    # Merekonstruksi Testing Set 20% (1.600 sampel, stratified random_state=42) lalu menghitung
+    # Confusion Matrix (TN, FP, FN, TP), Accuracy, Precision, Recall, dan F1-Score di threshold 0,10–0,90.
     def get_threshold_analysis(self) -> dict[str, Any]:
         """Mengevaluasi Precision, Recall, F1-Score, Accuracy pada Test Set untuk threshold 0.10-0.90."""
         if self._threshold_cache is not None:

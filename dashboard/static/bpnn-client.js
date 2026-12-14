@@ -1,3 +1,23 @@
+/**
+ * ============================================================================
+ * PETA PRESENTASI ALGORITMA & PERHITUNGAN BPNN (HYDROBPNN — SISI BROWSER)
+ * ============================================================================
+ * Model Terpilih : Model Acuan Jurnal (32)
+ * Arsitektur     : Input (20 fitur) -> Hidden Dense (32, ReLU) -> Dropout(0,2)
+ *                  -> Output Dense (1, Sigmoid)
+ * Total Parameter: 705 bobot & bias -> (20 x 32 + 32 = 672) + (32 x 1 + 1 = 33)
+ * Pelatihan      : Backpropagation dengan optimizer RMSprop (lr = 0,001),
+ *                  loss Binary Cross-Entropy, resampling SMOTETomek,
+ *                  dan normalisasi MinMaxScaler (0–1) di Google Colab.
+ *
+ * Indeks Fungsi Penting untuk Tanya-Jawab Presentasi:
+ * 1. applyActivationVal() : Rumus ReLU(z) = max(0, z) & Sigmoid(z) = 1/(1+e^-z)
+ * 2. predictProbaMatrix() : Normalisasi MinMaxScaler + Forward Propagation BPNN
+ * 3. predictSingle()      : Aturan threshold, Logit z, & Sensitivitas Fitur Lokal
+ * 4. computeRocData()     : Kurva ROC (TPR vs FPR) & ROC-AUC (Aturan Trapesium)
+ * 5. predictBatchCsv()    : Cleaning CSV, inferensi massal, & Confusion Matrix
+ * ============================================================================
+ */
 (() => {
   "use strict";
 
@@ -32,7 +52,10 @@
   let _featureMetaMap = {};
   let _medians = [];
 
-  // [ALGORITMA BPNN] Fungsi aktivasi neuron di browser (ReLU untuk hidden layer, Sigmoid untuk output biner 0..1)
+  // [ALGORITMA BPNN — FUNGSI AKTIVASI]
+  // - ReLU (Hidden Layer): f(z) = max(0, z) -> menyaring sinyal negatif menjadi 0 agar gradien tidak mudah hilang.
+  // - Sigmoid (Output Layer): σ(z) = 1 / (1 + e^-z) -> memetakan skor logit ke probabilitas P(Aman) ∈ [0, 1].
+  //   (nilai z di-clip pada [-60, 60] untuk mencegah overflow numerik saat menghitung Math.exp)
   function applyActivationVal(v, actName) {
     if (actName === "relu") return v > 0 ? v : 0;
     if (actName === "sigmoid") {
@@ -44,8 +67,9 @@
     throw new Error(`Aktivasi tidak didukung: ${actName}`);
   }
 
-  // [ALGORITMA BPNN] Inti Forward Propagation BPNN di browser (JavaScript murni dari bobot hasil Backpropagation):
-  // 1) Normalisasi MinMaxScaler (0–1) -> 2) Perkalian matriks Dense (W*x + b) -> 3) BatchNormalization -> 4) Aktivasi ReLU/Sigmoid
+  // [ALGORITMA BPNN — FORWARD PROPAGATION]
+  // Menjalankan perhitungan maju BPNN di browser menggunakan bobot (W) dan bias (b) hasil Backpropagation dari Colab.
+  // Tahapan: Input (20 fitur) -> Normalisasi MinMaxScaler (0–1) -> Hidden Layer (32 ReLU) -> Output (1 Sigmoid).
   function predictProbaMatrix(rows) {
     if (!_portable) throw new Error("Model portabel belum dimuat.");
     const mean = _portable.scaler_mean || [];
@@ -54,6 +78,9 @@
     const isMinMax = _portable.scaler_type === "minmax";
     const nFeat = _featureNames.length;
 
+    // [LANGKAH 1 — PREPROCESSING NORMALISASI MinMaxScaler (0–1)]
+    // Rumus MinMaxScaler (scikit-learn): x_scaled = x * scale + min_
+    // (ekuivalen dengan (x - x_min) / (x_max - x_min) menggunakan parameter hasil fit pada data training saja)
     let current = rows.map((row) => {
       const scaled = new Array(nFeat);
       for (let j = 0; j < nFeat; j++) {
@@ -62,8 +89,12 @@
       return scaled;
     });
 
+    // [LANGKAH 2 — FORWARD PASS ANTAR-LAYER]
+    // Catatan Dropout(0,2): Hanya aktif saat training (mematikan 20% neuron secara acak untuk cegah overfitting).
+    // Saat inferensi/prediksi di aplikasi, layer Dropout otomatis dilewati (nonaktif).
     for (const layer of _portable.layers) {
       if (layer.type === "Dense") {
+        // Perkalian matriks Dense: z_j = bias_j + Σ(input_i * kernel[i][j]), lalu dikenai aktivasi ReLU / Sigmoid
         const kernel = layer.kernel;
         const bias = layer.bias;
         const units = layer.units;
@@ -81,6 +112,7 @@
           return out;
         });
       } else if (layer.type === "BatchNormalization") {
+        // [OPSIONAL — Eksperimen Model 3 & 4] Rumus BatchNormalization: gamma * (x - mean) / sqrt(var + eps) + beta
         const gamma = layer.gamma;
         const beta = layer.beta;
         const mMean = layer.moving_mean;
@@ -95,6 +127,7 @@
       }
     }
 
+    // [LANGKAH 3 — OUTPUT PROBABILITAS] Hasil akhir output layer Sigmoid dibatasi pada rentang [0, 1] sebagai P(Aman)
     return current.map((vec) => Math.max(0, Math.min(1, vec[0])));
   }
 
@@ -120,16 +153,23 @@
     return Math.round(val * f) / f;
   }
 
-  // [ALGORITMA BPNN] Klasifikasi 1 sampel air di browser menggunakan predictProbaMatrix() + sensitivitas fitur
+  // [ALGORITMA BPNN — KLASIFIKASI 1 SAMPEL & ANALISIS INTERPRETASI]
   function predictSingle(features, threshold = 0.5) {
     if (threshold < 0.05 || threshold > 0.95) {
       throw new Error("Threshold harus berada pada rentang 0.05 hingga 0.95.");
     }
     const xRow = validateSingleFeatures(features);
+
+    // Aturan Keputusan Biner:
+    // - P(Aman) = hasil output Sigmoid BPNN
+    // - P(Tidak Aman) = 1 - P(Aman)
+    // - Jika P(Aman) >= threshold (default 0,50) -> Kelas 1 (Aman), selainnya -> Kelas 0 (Tidak Aman)
     const probSafe = predictProbaMatrix([xRow])[0];
     const probUnsafe = 1 - probSafe;
     const prediction = probSafe >= threshold ? 1 : 0;
 
+    // [PEMBANDING BAKU MUTU] Mengecek pelanggaran batas aman referensi (WHO/US EPA/Permenkes/Dataset)
+    // dengan rasio = nilai / baku_mutu. Catatan: ini HANYA pembanding visual, bukan penentu kelas BPNN.
     const exceedances = [];
     for (let idx = 0; idx < _featureNames.length; idx++) {
       const name = _featureNames[idx];
@@ -156,6 +196,10 @@
       return (b.ratio || 0) - (a.ratio || 0);
     });
 
+    // [ANALISIS SENSITIVITAS FITUR LOKAL — PERTURBATION]
+    // Mengukur pengaruh tiap parameter terhadap keputusan BPNN pada sampel ini:
+    // Setiap fitur ke-i diganti nilainya ke median dataset (baseline), lalu dihitung:
+    // delta = P_awal - P_median -> positif (+) artinya nilai saat ini mendorong ke Aman; negatif (-) ke Tidak Aman.
     const perturbed = _featureNames.map((_, i) => {
       const copy = xRow.slice();
       copy[i] = _medians[i];
@@ -210,12 +254,16 @@
       };
     });
 
+    // [PERHITUNGAN LOGIT z, MARGIN THRESHOLD, & PERSENTIL TEST SET]
+    // - Logit z = ln(p / (1 - p)) adalah invers dari fungsi Sigmoid untuk memplot posisi sampel di kurva σ(z)
+    // - decision_margin = P(Aman) - threshold -> positif jika di atas ambang Aman, negatif jika di bawah ambang
     const pClip = Math.min(Math.max(probSafe, 1e-6), 1 - 1e-6);
     const logitZ = Math.log(pClip / (1 - pClip));
     const thClip = Math.min(Math.max(threshold, 1e-6), 1 - 1e-6);
     const thresholdLogit = Math.log(thClip / (1 - thClip));
     const decisionMargin = probSafe - threshold;
 
+    // Hitung persentil skor sampel dibanding distribusi 1.600 sampel Testing Set
     const testProbs = _analytics?.test_probs || [];
     let samplePercentile = 50.0;
     if (testProbs.length) {
@@ -270,6 +318,10 @@
     return out;
   }
 
+  // [METRIK EVALUASI — KURVA ROC & SKOR ROC-AUC]
+  // 1) Mengurutkan sampel berdasarkan probabilitas P(Aman) dari tertinggi ke terendah
+  // 2) Menghitung TPR = TP / (TP + FN) dan FPR = FP / (FP + TN) di setiap titik ambang skor
+  // 3) Menghitung luas di bawah kurva (ROC-AUC) memakai Aturan Trapesium: Σ (FPR_k - FPR_{k-1}) * (TPR_k + TPR_{k-1}) / 2
   function computeRocData(yTrue, yProb) {
     const pairs = yTrue.map((y, i) => ({ y, p: yProb[i] })).sort((a, b) => b.p - a.p);
     const totalPos = yTrue.filter((y) => y === 1).length;
@@ -314,7 +366,10 @@
     };
   }
 
-  // [ALGORITMA BPNN] Klasifikasi batch file CSV di browser menggunakan predictProbaMatrix() + evaluasi ROC/Sigmoid
+  // [ALGORITMA BPNN — KLASIFIKASI MASSAL FILE CSV & EVALUASI GROUND TRUTH]
+  // Alur: Deteksi delimiter (, / ; / tab) -> Cleaning (#NUM!, kosong, negatif) -> Inferensi batch BPNN
+  // -> Hitung Confusion Matrix [TN, FP; FN, TP], Accuracy, Precision, Recall, F1, ROC-AUC (jika kolom is_safe ada)
+  // -> Bentuk sebaran kurva Sigmoid, sensitivitas threshold (0,10–0,90), dan top pelanggaran baku mutu.
   function predictBatchCsv(csvText, threshold = 0.5) {
     if (threshold < 0.05 || threshold > 0.95) {
       throw new Error("Threshold harus berada pada rentang 0.05 hingga 0.95.");
@@ -434,6 +489,11 @@
           else if (yt === 1 && yp === 0) fn += 1;
           else if (yt === 1 && yp === 1) tp += 1;
         }
+        // Rumus Metrik Evaluasi Klasifikasi Biner dari Confusion Matrix (TN, FP, FN, TP):
+        // - Accuracy  = (TP + TN) / N
+        // - Precision = TP / (TP + FP)
+        // - Recall    = TP / (TP + FN)
+        // - F1-Score  = 2 * (Precision * Recall) / (Precision + Recall)
         groundTruthAccuracy = roundTo((tp + tn) / gtIdx.length, 4);
         const prec = tp + fp > 0 ? tp / (tp + fp) : 0;
         const rec = tp + fn > 0 ? tp / (tp + fn) : 0;
@@ -452,13 +512,13 @@
       }
     }
 
-    const previewCols = [..._featureNames.slice(0, 5), "predicted_prob_safe", "predicted_is_safe", "predicted_label"];
+    const previewCols = [..._featureNames, "predicted_prob_safe", "predicted_is_safe", "predicted_label"];
     if (hasGtCol) previewCols.push("is_safe");
 
     const preview = [];
     for (let i = 0; i < Math.min(100, totalValid); i++) {
       const rec = { row_index: i + 1 };
-      for (let c = 0; c < 5; c++) {
+      for (let c = 0; c < _featureNames.length; c++) {
         rec[_featureNames[c]] = roundTo(validRows[i][c], 4);
       }
       rec.predicted_prob_safe = roundTo(probs[i], 4);
